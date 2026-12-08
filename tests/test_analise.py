@@ -140,10 +140,14 @@ def test_cli_analyze_offline_then_email_and_site(tmp_path):
         assert len(store.pending_analyses(["2612.00001"])) == 1
     out = tmp_path / "d.html"
     assert main(["--db", db, "digest", "--out", str(out)]) == 0
-    assert "TL;DR" in out.read_text() and "Análise completa no site" in out.read_text()
+    email = out.read_text()
+    # e-mail = mesmo conteúdo da página do dia (análise inteira), com estilos inline e sem <details>
+    assert "Limitações declaradas pelos autores" in email and "Ver no site" in email
+    assert "class=" not in email and "<details" not in email
     site = tmp_path / "site"
     assert main(["--db", db, "site", "--out", str(site)]) == 0
-    assert "Limitações declaradas pelos autores" in (site / "index.html").read_text()
+    index = (site / "index.html").read_text()
+    assert "Limitações declaradas pelos autores" in index and "<details" in index
 
 
 def test_surrogates_are_removed():

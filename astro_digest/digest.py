@@ -19,6 +19,7 @@ _LATEX = {
     r"\omega": "ω", r"\pi": "π", r"\rho": "ρ", r"\tau": "τ", r"\phi": "φ", r"\chi": "χ", r"\eta": "η",
     r"\sim": "~", r"\approx": "≈", r"\pm": "±", r"\leq": "≤", r"\geq": "≥", r"\lesssim": "≲",
     r"\gtrsim": "≳", r"\odot": "☉", r"\infty": "∞", r"\rm": "", r"\mathrm": "",
+    r"\textit": "", r"\textbf": "", r"\emph": "", r"\textrm": "", r"\it": "", r"\bf": "",
 }
 
 TIPO_LABEL = {
@@ -54,123 +55,195 @@ def recent_items(store: PaperStore, hours: int = 30) -> list[dict]:
     return items
 
 
-def _authors(authors: list[str]) -> str:
-    return ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
-
-
 SITE_URL = os.getenv("SITE_URL", "https://nicholastadeusantoss.github.io/astro-digest")
 
 
-def _ev(ev: dict, full: bool) -> str:
-    if not full:
-        return f" <span style='color:#888;font-size:12px'>({escape(ev['local'])})</span>"
-    return (f"<blockquote style='margin:4px 0 8px;padding:4px 10px;border-left:3px solid #c9d3ea;color:#555;"
-            f"font-size:13px'>“{escape(ev['trecho'])}” <span style='color:#888'>({escape(ev['local'])})</span></blockquote>")
+def _authors_full(authors: list[str]) -> str:
+    if len(authors) <= 7:
+        return ", ".join(authors)
+    return ", ".join(authors[:6]) + f" e mais {len(authors) - 6}"
 
 
-def _analysis_body(i: dict, full: bool) -> str:
+def _ev(ev: dict) -> str:
+    return (f"<blockquote class='ev'>“{escape(ev['trecho'])}”"
+            f" <span class='ev-loc'>{escape(ev['local'])}</span></blockquote>")
+
+
+def _section(title: str, inner: str, collapsible: bool, open_: bool = False) -> str:
+    if not inner:
+        return ""
+    if collapsible:
+        return (f"<details class='sec'{' open' if open_ else ''}><summary class='label'>{escape(title)}</summary>"
+                f"{inner}</details>")
+    return f"<div class='sec'><div class='label'>{escape(title)}</div>{inner}</div>"
+
+
+def _chips(i: dict) -> str:
+    chips = []
+    if "rank" in i:
+        chips.append(f"<span class='rank'>{int(i['rank'])}</span>")
+    if i.get("score_ds", 0) >= 6:
+        chips.append("<span class='chip chip-ds'>ciência de dados</span>")
+    chips.append(f"<span class='chip'>{'novo' if i['announce_type'] == 'new' else 'cross-list'}</span>")
+    chips.append(f"<span class='chip'>{escape(i['primary_category'])}</span>")
+    return f"<div class='chips'>{''.join(chips)}</div>"
+
+
+def _analysis_body(i: dict, collapsible: bool) -> str:
     a = i["analysis"]
     r = a["analysis"]
-    fonte = "texto completo" if a["source"] == "fulltext" else "só o abstract"
-    found = f"{a['evidence_found']}/{a['evidence_total']}"
-    ev_line = (f"<p style='font-size:12px;color:#666'>Lido: {fonte} · evidências citadas conferidas no texto: {found}"
-               f" · {escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}"
-               f" · incerteza {escape(r['incerteza']['nivel'])}: {escape(r['incerteza']['motivos'])}</p>")
-    avisos = (f"<p style='color:#a15c00;font-size:12px'>⚠ Checagem automática: {escape('; '.join(a['warnings']))}</p>"
-              if a["warnings"] else "")
-    resultados = r["resultados"] if full else r["resultados"][:3]
-    res_html = "".join(f"<li>{escape(x['afirmacao'])}{_ev(x['evidencia'], full)}</li>" for x in resultados)
-    head = f"""
-      <p style="margin:4px 0 8px;font-size:15px;color:#333"><i>{escape(r['titulo_pt'])}</i></p>
-      <p><b>TL;DR:</b> {escape(r['tldr'])}</p>
-      <p><b>Problema:</b> {escape(r['problema'])}</p>"""
-    if not full:
-        link = f"{SITE_URL}/dias/{i['selected_on']}.html" if i.get("selected_on") else SITE_URL
-        return head + f"""
-      <p><b>Resultados-chave:</b></p><ul>{res_html}</ul>
-      <p><b>Para ciência de dados:</b> {escape(r['relevancia_ciencia_de_dados'])}</p>
-      {ev_line}{avisos}
-      <p style="font-size:13px"><a href="{escape(link)}">Análise completa no site →</a></p>"""
     m = r["metodo"]
-    lim = "".join(f"<li>{escape(x)}</li>" for x in r["limitacoes_dos_autores"]) or "<li>Não mencionadas.</li>"
-    obs = "".join(f"<li>{escape(x['ponto'])}{_ev(x['evidencia'], True)}</li>" for x in r["observacoes_criticas"])
     rep = r["reprodutibilidade"]
+
+    res = "".join(f"<li>{escape(x['afirmacao'])}{_ev(x['evidencia'])}</li>" for x in r["resultados"])
+    metodo = (f"<dl class='grid'><dt>Dados</dt><dd>{escape(m['dados'])}</dd>"
+              f"<dt>Técnicas</dt><dd>{escape(m['tecnicas'])}</dd>"
+              f"<dt>Métricas</dt><dd>{escape(m['metricas_e_comparacoes'])}</dd></dl>")
+    lim = "".join(f"<li>{escape(x)}</li>" for x in r["limitacoes_dos_autores"]) or "<li>Não mencionadas.</li>"
+    obs = "".join(f"<li>{escape(x['ponto'])}{_ev(x['evidencia'])}</li>" for x in r["observacoes_criticas"])
     links = " ".join(f"<a href='{escape(u)}'>{escape(u)}</a>" for u in rep["links"])
+    repro = (f"<p><b>Código:</b> {escape(rep['codigo'])}<br><b>Dados:</b> {escape(rep['dados'])}"
+             f"{'<br>' + links if links else ''}</p>")
     termos = "".join(f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r["termos_tecnicos"])
-    return head + f"""
-      <p><b>Método</b></p><ul>
-        <li><b>Dados:</b> {escape(m['dados'])}</li>
-        <li><b>Técnicas:</b> {escape(m['tecnicas'])}</li>
-        <li><b>Métricas e comparações:</b> {escape(m['metricas_e_comparacoes'])}</li></ul>
-      <p><b>Resultados-chave</b></p><ul>{res_html}</ul>
-      <p><b>Limitações declaradas pelos autores</b></p><ul>{lim}</ul>
-      {f"<p><b>Observações críticas (inferência do modelo, com evidência)</b></p><ul>{obs}</ul>" if obs else ""}
-      <p><b>Reprodutibilidade:</b> código: {escape(rep['codigo'])}; dados: {escape(rep['dados'])} {links}</p>
-      <p><b>Para ciência de dados:</b> {escape(r['relevancia_ciencia_de_dados'])}</p>
-      {f'<p><b>Termos</b></p><ul style="font-size:13px;color:#444">{termos}</ul>' if termos else ''}
-      {ev_line}{avisos}"""
+
+    fonte = "texto completo" if a["source"] == "fulltext" else "só o abstract"
+    ok = a["evidence_total"] and a["evidence_found"] == a["evidence_total"]
+    meta = (f"<div class='meta'><span>Lido: {fonte}</span>"
+            f"<span class='{'good' if ok else 'warn'}'>Evidências conferidas: {a['evidence_found']}/{a['evidence_total']}</span>"
+            f"<span>{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
+            f"<span>Incerteza {escape(r['incerteza']['nivel'])}</span></div>"
+            f"<p class='small'>{escape(r['incerteza']['motivos'])}</p>")
+    avisos = (f"<p class='alert'>⚠ Checagem automática: {escape('; '.join(a['warnings']))}</p>"
+              if a["warnings"] else "")
+    return (
+        f"<p class='tldr'>{escape(r['tldr'])}</p>"
+        + _section("Problema", f"<p>{escape(r['problema'])}</p>", False)
+        + _section("Resultados-chave", f"<ol class='list'>{res}</ol>", False)
+        + _section("Para ciência de dados", f"<p class='ds'>{escape(r['relevancia_ciencia_de_dados'])}</p>", False)
+        + _section("Método", metodo, collapsible)
+        + _section("Limitações declaradas pelos autores", f"<ul class='list'>{lim}</ul>", collapsible)
+        + _section("Observações críticas (inferência do modelo, com evidência)",
+                   f"<ul class='list'>{obs}</ul>" if obs else "", collapsible)
+        + _section("Reprodutibilidade", repro, collapsible)
+        + _section("Termos técnicos", f"<ul class='list small'>{termos}</ul>" if termos else "", collapsible)
+        + meta + avisos
+    )
 
 
-def render_card(i: dict, full: bool = False) -> str:
-    """Bloco HTML de um paper. `full=True` (site) mostra a análise inteira com os trechos citados."""
+def _summary_body(s: dict) -> str:
+    r = s["summary"]
+    termos = "".join(f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>"
+                     for t in r.get("termos_tecnicos", []))
+    avisos = (f"<p class='alert'>⚠ Checagem automática: {escape('; '.join(s['warnings']))}</p>"
+              if s["warnings"] else "")
+    return (
+        f"<p class='tldr'>{escape(r['o_que_fez'])}</p>"
+        + _section("Como", f"<p>{escape(r['como_fez'])}</p>", False)
+        + _section("Por que importa", f"<p>{escape(r['por_que_importa'])}</p>", False)
+        + _section("Termos técnicos", f"<ul class='list small'>{termos}</ul>" if termos else "", False)
+        + f"<div class='meta'><span>{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
+        f"<span>Incerteza {escape(r['incerteza']['nivel'])}</span></div>{avisos}"
+    )
+
+
+def render_card(i: dict, collapsible: bool = False) -> str:
+    """Bloco HTML (com classes) de um paper. `collapsible=True` (site) recolhe as seções longas."""
     title = escape(clean_latex(i["title"]))
-    meta = f"{escape(i['arxiv_id'])} · {escape(i['primary_category'])} · {escape(_authors(i['authors']))}"
-    badge = "novo" if i["announce_type"] == "new" else "cross-list"
-    if "rank" in i:
-        badge = f"#{i['rank']} · {badge}"
-        if i.get("score_ds", 0) >= 6:
-            badge += " · ciência de dados"
-    why = (f"<p style='background:#f6f8fc;padding:6px 8px;border-radius:4px;font-size:13px'>"
-           f"<b>Por que ler:</b> {escape(i['reason'])}</p>") if i.get("reason") else ""
-    s = i["summary"]
+    titulo_pt = ""
     if i.get("analysis"):
-        body = _analysis_body(i, full)
-    elif s:
-        r = s["summary"]
-        termos = "".join(
-            f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r.get("termos_tecnicos", [])
-        )
-        avisos = (
-            f"<p style='color:#a15c00;font-size:12px'>⚠ Checagem automática: {escape('; '.join(s['warnings']))}</p>"
-            if s["warnings"] else ""
-        )
-        body = f"""
-          <p style="margin:4px 0 8px;font-size:15px;color:#333"><i>{escape(r['titulo_pt'])}</i></p>
-          <p><b>O que fez:</b> {escape(r['o_que_fez'])}</p>
-          <p><b>Como:</b> {escape(r['como_fez'])}</p>
-          <p><b>Por que importa:</b> {escape(r['por_que_importa'])}</p>
-          {f'<ul style="font-size:13px;color:#444">{termos}</ul>' if termos else ''}
-          <p style="font-size:12px;color:#666">{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}
-             · incerteza {escape(r['incerteza']['nivel'])}: {escape(r['incerteza']['motivos'])}</p>
-          {avisos}"""
+        titulo_pt = i["analysis"]["analysis"]["titulo_pt"]
+        body = _analysis_body(i, collapsible)
+    elif i.get("summary"):
+        titulo_pt = i["summary"]["summary"]["titulo_pt"]
+        body = _summary_body(i["summary"])
     else:
-        body = "<p style='color:#666'><i>Resumo ainda não gerado.</i></p>"
-    return f"""
-      <div style="border-top:1px solid #ddd;padding:14px 0">
-        <span style="font-size:11px;background:#eef;padding:2px 6px;border-radius:4px">{badge}</span>
-        <h3 style="margin:6px 0 2px;font-size:17px"><a href="{escape(i['link'])}" style="color:#1a3d7c">{title}</a></h3>
-        <div style="font-size:12px;color:#777">{meta}</div>
-        {why}
-        {body}
-      </div>"""
+        body = "<p class='small'><i>Resumo ainda não gerado.</i></p>"
+    why = f"<div class='why'><b>Por que ler:</b> {escape(i['reason'])}</div>" if i.get("reason") else ""
+    aid = escape(i["arxiv_id"])
+    links = (f"<div class='links'><a href='{escape(i['link'])}'>arXiv</a>"
+             f"<a href='https://arxiv.org/pdf/{aid}'>PDF</a><a href='https://arxiv.org/html/{aid}'>HTML</a></div>")
+    return (
+        f"<article class='card' id='{aid}'>{_chips(i)}"
+        f"<h2 class='title'><a href='{escape(i['link'])}'>{title}</a></h2>"
+        + (f"<p class='title-pt'>{escape(titulo_pt)}</p>" if titulo_pt else "")
+        + f"<p class='authors'>{escape(_authors_full(i['authors']))} · {aid}</p>"
+        f"{why}{body}{links}</article>"
+    )
+
+
+# ----- e-mail: o mesmo HTML do site, com estilos inline (clientes de e-mail ignoram <style>/variáveis) -----
+
+ACCENT = "#3b5bdb"
+EMAIL_STYLES = {
+    "card": "background:#ffffff;border:1px solid #e6e8f0;border-radius:12px;padding:20px 22px;margin:0 0 18px",
+    "chips": "margin:0 0 8px",
+    "rank": f"display:inline-block;background:{ACCENT};color:#fff;font-weight:700;font-size:12px;"
+            "border-radius:10px;padding:2px 8px;margin-right:6px",
+    "chip": "display:inline-block;background:#f1f3f9;color:#4a5068;font-size:11px;border-radius:10px;"
+            "padding:2px 8px;margin-right:4px",
+    "chip-ds": "background:#e6f4ea;color:#1e7a3c",
+    "title": "font-size:19px;line-height:1.3;margin:4px 0 4px",
+    "title-pt": "font-style:italic;color:#4a5068;margin:0 0 4px;font-size:15px",
+    "authors": "color:#80869c;font-size:12px;margin:0 0 12px",
+    "why": "background:#f3f5fd;border-left:3px solid " + ACCENT + ";padding:8px 12px;border-radius:6px;"
+           "font-size:14px;margin:0 0 12px",
+    "tldr": "font-size:16px;font-weight:600;margin:0 0 12px;color:#1d2033",
+    "sec": "margin:0 0 12px",
+    "label": "text-transform:uppercase;letter-spacing:.06em;font-size:11px;font-weight:700;color:#80869c;"
+             "margin:0 0 4px",
+    "list": "margin:4px 0;padding-left:20px",
+    "ev": "margin:4px 0 8px;padding:4px 10px;border-left:3px solid #d5daea;color:#5a6075;font-size:13px",
+    "ev-loc": "color:#9aa0b4;font-size:12px",
+    "ds": "margin:0",
+    "grid": "margin:0",
+    "meta": "font-size:12px;color:#5a6075;margin:12px 0 2px",
+    "good": "color:#1e7a3c",
+    "warn": "color:#a15c00",
+    "small": "font-size:12px;color:#80869c;margin:2px 0",
+    "alert": "background:#fff4e5;color:#8a4b00;font-size:12px;padding:6px 10px;border-radius:6px",
+    "links": "margin-top:12px;font-size:13px",
+}
+
+
+def inline_styles(html: str) -> str:
+    """Troca class='a b' por style='...' (estilos de EMAIL_STYLES), para o HTML funcionar no Gmail/Outlook."""
+    def repl(m: re.Match) -> str:
+        styles = ";".join(EMAIL_STYLES[c] for c in m.group(2).split() if c in EMAIL_STYLES)
+        return f"style=\"{styles}\"" if styles else ""
+    html = re.sub(r"class=(['\"])([^'\"]*)\1", repl, html)
+    html = html.replace("<dt>", "<dt style='font-weight:600;font-size:13px;color:#4a5068'>")
+    html = html.replace("<dd>", "<dd style='margin:0 0 6px'>").replace("<p>", "<p style='margin:0'>")
+    html = html.replace("<a href=", f"<a style='color:{ACCENT}' href=")
+    return html.replace("</a><a ", "</a> · <a ")
 
 
 def render_html(items: list[dict], date: str) -> str:
-    n_sum = sum(1 for i in items if i["summary"])
+    """E-mail do dia: o mesmo conteúdo da página do site, em HTML compatível com clientes de e-mail."""
     if items and "rank" in items[0]:
-        intro = (f"Os {len(items)} papers escolhidos hoje no astro-ph, com prioridade para ciência de dados "
-                 "(machine learning, estatística, métodos computacionais).")
+        intro = (f"Os {len(items)} papers escolhidos hoje no astro-ph, com prioridade para ciência de dados. "
+                 "Análises geradas por IA (Claude) a partir do texto completo, com os trechos citados conferidos "
+                 "automaticamente. Confira o paper antes de citar.")
+        day = items[0].get("selected_on")
+        site_link = f"{SITE_URL}/dias/{day}.html" if day else SITE_URL
     else:
+        n_sum = sum(1 for i in items if i.get("summary"))
         intro = f"{len(items)} papers no anúncio mais recente, {n_sum} com resumo em português."
-    cards = [render_card(i) for i in items]
-    return f"""<!DOCTYPE html><html lang="pt-BR"><body style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:auto;padding:16px;line-height:1.45">
-<h1 style="font-size:22px;margin-bottom:2px">🔭 Digest astro-ph · {escape(date)}</h1>
-<p style="color:#555;margin-top:0">{intro}
-Resumos gerados por IA a partir do título e do abstract; confira o paper antes de citar.</p>
-{''.join(cards)}
-<p style="font-size:11px;color:#999;border-top:1px solid #ddd;padding-top:10px">Dados do arXiv. Gerado por
-<a href="https://github.com/nicholastadeusantoss/astro-digest">astro-digest</a>.</p>
-</body></html>"""
+        site_link = SITE_URL
+    cards = inline_styles("".join(render_card(i) for i in items))
+    return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#f5f6fa;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#1d2033;line-height:1.55">
+<div style="max-width:700px;margin:auto;padding:0 12px 24px">
+<div style="background:#0b1026;background-image:linear-gradient(135deg,#0b1026,#1b2a6b);color:#fff;border-radius:0 0 14px 14px;padding:22px 24px;margin-bottom:18px">
+<div style="font-size:13px;opacity:.75">🔭 astro-digest</div>
+<div style="font-size:24px;font-weight:700;margin:2px 0 6px">Digest astro-ph · {escape(date)}</div>
+<div style="font-size:14px;opacity:.85">{intro}</div>
+<div style="margin-top:10px"><a href="{escape(site_link)}" style="color:#b9c8ff;font-size:13px">Ver no site →</a></div>
+</div>
+{cards}
+<p style="font-size:11px;color:#9aa0b4;text-align:center">Dados do arXiv. Gerado por
+<a href="https://github.com/nicholastadeusantoss/astro-digest" style="color:#9aa0b4">astro-digest</a>.</p>
+</div></body></html>"""
 
 
 def render_text(items: list[dict], date: str) -> str:

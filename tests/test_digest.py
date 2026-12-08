@@ -13,6 +13,7 @@ def test_clean_latex():
     assert clean_latex(r"3$\times$2-point analysis") == "3×2-point analysis"
     assert clean_latex(r"$w_0w_a$CDM and $\Lambda$CDM") == "w0waCDM and ΛCDM"
     assert clean_latex(r"$H_{0}$ tension") == "H0 tension"
+    assert clean_latex(r"stars in \textit{Gaia} DR4") == "stars in Gaia DR4"
 
 
 def _store_with_summary():

@@ -64,7 +64,7 @@ def test_select_summarize_digest_flow(tmp_path):
     out = tmp_path / "d.html"
     assert main(["--db", db, "digest", "--out", str(out)]) == 0
     html = out.read_text()
-    assert "#1" in html and "Por que ler" in html and html.count("<h3") == 1
+    assert "Por que ler" in html and html.count("<article") == 1
 
 
 def test_select_is_idempotent_per_day_unless_forced(tmp_path):
