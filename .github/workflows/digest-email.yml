@@ -1,0 +1,57 @@
+name: Digest por e-mail
+
+on:
+  schedule:
+    # 10:00 UTC = 07:00 em Brasília (sem horário de verão), segunda a sexta,
+    # depois da coleta/resumo da meia-noite. O GitHub pode atrasar alguns minutos.
+    - cron: "0 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DB_PATH: data/astro_digest.db
+
+jobs:
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar banco do branch de dados
+        run: |
+          mkdir -p data
+          git fetch --depth 1 origin data
+          git show origin/data:astro_digest.db > "$DB_PATH"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Gerar e enviar digest
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: |
+          if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASSWORD" ]; then
+            echo "::warning::Configure os secrets SMTP_USER e SMTP_PASSWORD para enviar o e-mail."
+            python -m astro_digest digest --out digest.html
+          else
+            python -m astro_digest digest --out digest.html --send
+          fi
+
+      - name: Guardar o HTML como artefato
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-html
+          path: digest.html
+          if-no-files-found: ignore
+          retention-days: 14

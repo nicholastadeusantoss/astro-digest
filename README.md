@@ -117,6 +117,25 @@ Sem nenhum dos dois segredos, o workflow só coleta. Para rodar na hora, use Act
 
 Para baixar o banco: `git fetch origin data && git show origin/data:astro_digest.db > data/astro_digest.db`.
 
+## Digest por e-mail (7h)
+
+O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 10:00 UTC (07:00 em Brasília). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers do anúncio mais recente (primeiro os novos, depois os cross-lists), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
+
+Secrets necessários (Settings → Secrets and variables → Actions):
+
+| Secret | Valor |
+|---|---|
+| `SMTP_USER` | Seu endereço Gmail |
+| `SMTP_PASSWORD` | Uma [senha de app](https://myaccount.google.com/apppasswords) do Google (exige verificação em duas etapas), não a sua senha normal |
+| `EMAIL_TO` | Opcional: destinatário, se for diferente do `SMTP_USER` |
+
+Para outro provedor, defina `SMTP_HOST` e `SMTP_PORT` (SSL). Localmente:
+
+```bash
+python -m astro_digest digest --out digest.html          # só gera o HTML
+python -m astro_digest digest --send                     # envia (usa SMTP_* do ambiente)
+```
+
 ## Configuração (`.env`)
 
 | Variável | Padrão | Descrição |
@@ -162,7 +181,8 @@ astro_digest/
   parsers.py       # RSS diário e API Atom -> Paper
   arxiv_client.py  # HTTP com limite de taxa e novas tentativas
   storage.py       # SQLite com deduplicação
-  cli.py           # comandos collect, summarize e show
+  cli.py           # comandos collect, summarize, digest e show
+  digest.py        # digest em HTML/texto e envio por SMTP
   resumo/          # Fase 2: schema, prompt, provedores de LLM, validação e custo
 tests/
 ```
@@ -173,7 +193,7 @@ tests/
 2. ✅ Resumos em PT-BR via Claude com saída JSON (o que fez, como fez, por que importa), sem inventar resultados
 3. Filtro e ranking por palavras-chave, categorias e autores
 4. ✅ Execução diária automática (GitHub Actions)
-5. Entrega: HTML/Markdown, e-mail, Telegram ou GitHub Pages
+5. 🟡 Entrega: ✅ e-mail diário às 7h; próximos: GitHub Pages ou Telegram
 6. Extras: glossário, tags por tema, busca no histórico, painel de estatísticas do astro-ph
 
 ## Créditos
