@@ -126,6 +126,11 @@ def cmd_select(args: argparse.Namespace, settings: Settings) -> int:
 
     top = args.top or int(os.getenv("TOP_N", "3"))
     with PaperStore(args.db or settings.db_path) as store:
+        if store.selection(_today()) and not args.force:
+            log.info("Já existe seleção para hoje (%s); use --force para refazer.", _today())
+            return 0
+        if args.force:
+            store.clear_selection(_today())
         papers = store.candidates(hours=args.hours)
         if not papers:
             log.info("Nenhum candidato novo nas últimas %dh.", args.hours)
@@ -264,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
     sel.add_argument("--top", type=int, help="quantos papers (padrão TOP_N ou 3)")
     sel.add_argument("--hours", type=int, default=30, help="janela de papers coletados (padrão 30h)")
     sel.add_argument("--no-llm", action="store_true", help="só palavras-chave, sem chamar o LLM")
+    sel.add_argument("--force", action="store_true", help="refaz a seleção de hoje (descarta a anterior)")
     sel.add_argument("--offline", action="store_true", help="LLM falso (testes)")
     sel.add_argument("--provider", choices=["api", "claude-code"])
     sel.set_defaults(func=cmd_select)

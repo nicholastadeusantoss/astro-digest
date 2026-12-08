@@ -65,3 +65,16 @@ def test_select_summarize_digest_flow(tmp_path):
     assert main(["--db", db, "digest", "--out", str(out)]) == 0
     html = out.read_text()
     assert "#1" in html and "Por que ler" in html and html.count("<h3") == 1
+
+
+def test_select_is_idempotent_per_day_unless_forced(tmp_path):
+    db = str(tmp_path / "t.db")
+    with mock.patch.object(ac.ArxivClient, "_get", return_value=RSS):
+        main(["--db", db, "collect", "-c", "astro-ph"])
+    assert main(["--db", db, "select", "--top", "1", "--no-llm"]) == 0
+    assert main(["--db", db, "select", "--top", "1", "--no-llm"]) == 0  # 2ª vez no mesmo dia: nada muda
+    with PaperStore(db) as store:
+        assert len(store.selection(store.latest_selection_day())) == 1
+    assert main(["--db", db, "select", "--top", "1", "--no-llm", "--force"]) == 0
+    with PaperStore(db) as store:
+        assert len(store.selection(store.latest_selection_day())) == 1
