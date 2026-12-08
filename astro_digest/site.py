@@ -60,7 +60,7 @@ Código em <a href="{REPO_URL}">{REPO_URL.removeprefix('https://')}</a>.</footer
 
 
 def _day_body(day: str, items: list[dict], heading: str) -> str:
-    cards = "".join(render_card(i) for i in items)
+    cards = "".join(render_card(i, full=True) for i in items)
     return (f"<h1>{escape(heading)}</h1><p class='sub'>Papers anunciados no arXiv e escolhidos em {_fmt(day)}, "
             f"com prioridade para ciência de dados.</p>{cards}")
 
