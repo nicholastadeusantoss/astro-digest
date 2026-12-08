@@ -107,6 +107,28 @@ def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if failed == 0 else 1
 
 
+def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
+    from datetime import datetime
+    from pathlib import Path
+
+    from astro_digest.digest import recent_items, render_html, render_text, send_email
+
+    with PaperStore(args.db or settings.db_path) as store:
+        items = recent_items(store, hours=args.hours)
+    if not items:
+        log.info("Nenhum paper novo nas últimas %dh (fim de semana ou feriado). Nada a enviar.", args.hours)
+        return 0
+    date = datetime.now().strftime("%d/%m/%Y")
+    html, text = render_html(items, date), render_text(items, date)
+    if args.out:
+        Path(args.out).write_text(html, encoding="utf-8")
+        log.info("Digest salvo em %s (%d papers).", args.out, len(items))
+    if args.send:
+        send_email(f"🔭 Digest astro-ph · {date} · {len(items)} papers", html, text)
+        log.info("Digest enviado por e-mail (%d papers).", len(items))
+    return 0
+
+
 def cmd_show(args: argparse.Namespace, settings: Settings) -> int:
     with PaperStore(args.db or settings.db_path) as store:
         for p in store.latest(args.limit):
@@ -146,6 +168,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--provider", choices=["api", "claude-code"],
                    help="api = chave da Anthropic; claude-code = sua assinatura via `claude -p` (padrão: LLM_PROVIDER, ou claude-code)")
     r.set_defaults(func=cmd_summarize)
+
+    d = sub.add_parser("digest", help="gera o digest dos papers mais recentes (HTML) e opcionalmente envia por e-mail")
+    d.add_argument("--hours", type=int, default=30, help="janela de papers coletados (padrão 30h)")
+    d.add_argument("--out", help="salva o HTML neste arquivo")
+    d.add_argument("--send", action="store_true", help="envia por e-mail (SMTP_USER, SMTP_PASSWORD, EMAIL_TO)")
+    d.set_defaults(func=cmd_digest)
 
     s = sub.add_parser("show", help="lista os papers mais recentes do banco")
     s.add_argument("-n", "--limit", type=int, default=10)
