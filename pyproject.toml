@@ -3,13 +3,13 @@ name = "astro-digest"
 version = "0.1.0"
 description = "Digest diário do arXiv astro-ph em português"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.31", "python-dotenv>=1.0"]
+dependencies = ["requests>=2.31", "python-dotenv>=1.0", "anthropic>=2.18", "pydantic>=2.7"]
 
 [project.scripts]
 astro-digest = "astro_digest.cli:main"
 
 [tool.setuptools]
-packages = ["astro_digest"]
+packages = ["astro_digest", "astro_digest.resumo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

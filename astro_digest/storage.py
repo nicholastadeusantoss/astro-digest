@@ -39,6 +39,20 @@ CREATE TABLE IF NOT EXISTS collection_runs (
     inserted  INTEGER NOT NULL,
     updated   INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS summaries (
+    arxiv_id       TEXT PRIMARY KEY REFERENCES papers(arxiv_id),
+    paper_version  INTEGER NOT NULL,       -- versão do paper que foi resumida
+    model          TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    summary_json   TEXT NOT NULL,          -- ResumoPaper (JSON)
+    fidelity_ok    INTEGER NOT NULL,       -- 1 se passou na checagem de números/termos
+    warnings       TEXT NOT NULL,          -- JSON (lista de avisos de fidelidade)
+    input_tokens   INTEGER NOT NULL,
+    output_tokens  INTEGER NOT NULL,
+    cost_usd       REAL NOT NULL,
+    created_at     TEXT NOT NULL
+);
 """
 
 
@@ -100,6 +114,51 @@ class PaperStore:
                 (_now(), category, source, fetched, inserted, updated),
             )
 
+    def pending_summaries(self, limit: int = 10, ids: list[str] | None = None) -> list[dict]:
+        """Papers sem resumo, ou cujo resumo é de uma versão anterior do paper. Mais recentes primeiro."""
+        sql = """SELECT p.* FROM papers p LEFT JOIN summaries s ON s.arxiv_id = p.arxiv_id
+                 WHERE (s.arxiv_id IS NULL OR s.paper_version < p.version)"""
+        params: list = []
+        if ids:
+            sql += f" AND p.arxiv_id IN ({','.join('?' * len(ids))})"
+            params += ids
+        sql += " ORDER BY p.first_seen_at DESC, p.arxiv_id DESC LIMIT ?"
+        params.append(limit)
+        return [self._paper_row(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def save_summary(self, arxiv_id: str, paper_version: int, result: dict) -> None:
+        """Grava (ou substitui) o resumo. `result` é ResultadoResumo.to_dict()."""
+        meta, fid = result["meta"], result["fidelidade"]
+        with self.conn:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO summaries (arxiv_id, paper_version, model, prompt_version, summary_json,
+                       fidelity_ok, warnings, input_tokens, output_tokens, cost_usd, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (arxiv_id, paper_version, meta["modelo"], meta["prompt_version"],
+                 json.dumps(result["resumo"], ensure_ascii=False), int(fid["ok"]),
+                 json.dumps(fid["avisos"], ensure_ascii=False), meta["input_tokens"], meta["output_tokens"],
+                 meta["custo_usd"], _now()),
+            )
+
+    def get_summary(self, arxiv_id: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM summaries WHERE arxiv_id = ?", (arxiv_id,)).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        d["summary"] = json.loads(d.pop("summary_json"))
+        d["warnings"] = json.loads(d["warnings"])
+        return d
+
+    def total_cost(self) -> float:
+        return self.conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM summaries").fetchone()[0]
+
+    @staticmethod
+    def _paper_row(row: sqlite3.Row) -> dict:
+        d = dict(row)
+        d["authors"] = json.loads(d["authors"])
+        d["categories"] = json.loads(d["categories"])
+        return d
+
     def count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
 
@@ -107,10 +166,4 @@ class PaperStore:
         rows = self.conn.execute(
             "SELECT * FROM papers ORDER BY first_seen_at DESC, arxiv_id DESC LIMIT ?", (limit,)
         ).fetchall()
-        out = []
-        for r in rows:
-            d = dict(r)
-            d["authors"] = json.loads(d["authors"])
-            d["categories"] = json.loads(d["categories"])
-            out.append(d)
-        return out
+        return [self._paper_row(r) for r in rows]

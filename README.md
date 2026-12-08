@@ -2,14 +2,16 @@
 
 Pipeline que acompanha diariamente os papers novos do **arXiv astro-ph** e (nas próximas fases) gera resumos em português com um LLM.
 
-> **Status:** Fase 1 (MVP do coletor) concluída. Baixa os papers anunciados no dia, salva em SQLite e evita duplicatas.
+> **Status:** Fase 1 (coletor) concluída e Fase 2 (resumos em PT-BR com Claude) integrada. Baixa os papers anunciados no dia, salva em SQLite sem duplicatas e gera resumos estruturados em JSON com checagem de fidelidade.
 
 ## Como funciona
 
 ```
 rss.arxiv.org/rss/<categoria>  ─┐
                                 ├─► parsers ─► Paper ─► SQLite (papers + collection_runs)
-export.arxiv.org/api/query  ────┘
+export.arxiv.org/api/query  ────┘                              │
+                                                               ▼
+                                        Claude (JSON Schema) ─► validação + fidelidade ─► SQLite (summaries)
 ```
 
 | Fonte | Quando usar | Observação |
@@ -25,7 +27,7 @@ Decisões de projeto:
 
 ## Instalação
 
-Requer Python 3.10+.
+Requer Python 3.10+ (no macOS, prefira `brew install python@3.12` ao Python 3.9 do sistema).
 
 ```bash
 git clone https://github.com/nicholastadeusantoss/astro-digest.git
@@ -62,6 +64,23 @@ INFO astro-ph.CO: 41 recebidos, 41 novos, 0 atualizados.
 INFO Total no banco: 41 papers (41 novos nesta execução).
 ```
 
+### Resumos em português (Fase 2)
+
+Cada resumo segue um formato fixo: título em PT, o que fez, como fez, por que importa, termos técnicos explicados, tipo de estudo e nível de incerteza. O modelo só vê título e abstract, e uma checagem automática sinaliza números ou termos que não aparecem no abstract.
+
+```bash
+# credencial: `ant auth login` ou ANTHROPIC_API_KEY no .env
+python -m astro_digest summarize --estimate      # estima tokens e custo, sem chamar a API
+python -m astro_digest summarize --offline -n 3  # testa o fluxo com resposta fixa, sem custo
+python -m astro_digest summarize -n 5            # resume os 5 papers pendentes mais recentes
+python -m astro_digest summarize --ids 2612.08590
+python -m astro_digest show -n 5                 # mostra papers com o resumo
+```
+
+Só são resumidos papers sem resumo (ou com versão nova no arXiv), então rodar de novo não gasta duas vezes. O `-n` (padrão 10) limita o custo de cada execução, e o custo acumulado aparece no fim.
+
+**Custo aproximado por paper** (~1.600 tokens de entrada e ~600 de saída; confira os preços atuais na página de preços da Anthropic): Opus 5.5 ~US$ 0,018, Sonnet 5.5 ~US$ 0,009, Haiku 5.5 ~US$ 0,0005. Com ~30 papers por dia, dá entre ~US$ 0,50 e ~US$ 16 por mês, dependendo do modelo (`CLAUDE_MODEL`).
+
 ### Quando rodar
 
 O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de Nova York)**, ou seja, cerca de **22h em Brasília**. Rodar depois disso, ou na manhã seguinte, pega o anúncio do dia. Sexta e sábado à noite não há anúncio.
@@ -75,12 +94,18 @@ O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de N
 | `DB_PATH` | `data/astro_digest.db` | Arquivo SQLite |
 | `ARXIV_REQUEST_DELAY` | `3` | Segundos entre requisições (mínimo 3) |
 | `USER_AGENT` | `astro-digest/0.1` | Identificação do cliente |
+| `ANTHROPIC_API_KEY` | (vazio) | Chave da API do Claude, se não usar `ant auth login` |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | Modelo usado nos resumos |
+| `CLAUDE_EFFORT` | `low` | Esforço de raciocínio (`low`, `medium`, `high`) |
+| `CLAUDE_FALLBACKS` | `1` | Refaz o pedido em outro modelo se houver recusa |
 
 ## Esquema do banco
 
 `papers`: `arxiv_id` (PK), `version`, `title`, `authors` (JSON), `abstract`, `categories` (JSON), `primary_category`, `link`, `pdf_url`, `published`, `updated`, `announce_type`, `source`, `first_seen_at`, `last_seen_at`.
 
 `collection_runs`: `run_at`, `category`, `source`, `fetched`, `inserted`, `updated`.
+
+`summaries`: `arxiv_id` (PK), `paper_version`, `model`, `prompt_version`, `summary_json`, `fidelity_ok`, `warnings` (JSON), `input_tokens`, `output_tokens`, `cost_usd`, `created_at`.
 
 ```bash
 sqlite3 data/astro_digest.db "SELECT primary_category, COUNT(*) FROM papers GROUP BY 1 ORDER BY 2 DESC;"
@@ -92,7 +117,7 @@ sqlite3 data/astro_digest.db "SELECT primary_category, COUNT(*) FROM papers GROU
 python -m pytest -q
 ```
 
-Os testes usam arquivos XML de exemplo em `tests/fixtures/` (conteúdo fictício no formato do arXiv), então rodam sem internet.
+Os testes não chamam a API nem o arXiv: usam arquivos XML de exemplo e um provedor de LLM falso. Os XML ficam em `tests/fixtures/` (conteúdo fictício no formato do arXiv).
 
 ## Estrutura
 
@@ -103,14 +128,15 @@ astro_digest/
   parsers.py       # RSS diário e API Atom -> Paper
   arxiv_client.py  # HTTP com limite de taxa e novas tentativas
   storage.py       # SQLite com deduplicação
-  cli.py           # comandos collect e show
+  cli.py           # comandos collect, summarize e show
+  resumo/          # Fase 2: schema, prompt, provedores de LLM, validação e custo
 tests/
 ```
 
 ## Roadmap
 
-1. ✅ Coletor diário (este MVP)
-2. Resumos em PT-BR via LLM com saída JSON (o que fez, como fez, por que importa), sem inventar resultados
+1. ✅ Coletor diário
+2. ✅ Resumos em PT-BR via Claude com saída JSON (o que fez, como fez, por que importa), sem inventar resultados
 3. Filtro e ranking por palavras-chave, categorias e autores
 4. Execução diária automática (GitHub Actions)
 5. Entrega: HTML/Markdown, e-mail, Telegram ou GitHub Pages

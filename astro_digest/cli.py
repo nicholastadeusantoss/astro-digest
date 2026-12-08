@@ -42,11 +42,75 @@ def cmd_collect(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _make_provider(offline: bool):
+    from astro_digest.resumo import ClaudeProvider, FakeProvider
+
+    return FakeProvider() if offline else ClaudeProvider()
+
+
+def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
+    from astro_digest.resumo import ResumoInvalido, resumir_paper
+    from astro_digest.resumo.custo import Uso, custo_usd, estimar_tokens_entrada
+    from astro_digest.resumo.prompt import SYSTEM_PROMPT, build_user_message
+    from astro_digest.resumo.providers import ErroProvider
+
+    with PaperStore(args.db or settings.db_path) as store:
+        papers = store.pending_summaries(limit=args.limit, ids=args.ids)
+        if not papers:
+            log.info("Nenhum paper pendente de resumo. Rode `collect` antes.")
+            return 0
+
+        if args.estimate:
+            import os
+
+            model = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
+            tokens_in = sum(
+                estimar_tokens_entrada(SYSTEM_PROMPT + build_user_message(p["title"], p["abstract"], p["categories"]))
+                for p in papers
+            )
+            uso = Uso(tokens_in, 600 * len(papers))  # ~600 tokens de saída por resumo
+            try:
+                cost = f"US$ {custo_usd(model, uso):.4f}"
+            except KeyError:
+                cost = "sem preço cadastrado"
+            log.info("%d papers pendentes, ~%d tokens de entrada (estimativa offline). %s: %s.",
+                     len(papers), tokens_in, model, cost)
+            return 0
+
+        provider = _make_provider(args.offline)
+        ok = failed = 0
+        spent = 0.0
+        for p in papers:
+            try:
+                result = resumir_paper(p["title"], p["abstract"], provider, categorias=p["categories"])
+            except (ResumoInvalido, ErroProvider, ValueError) as exc:
+                failed += 1
+                log.warning("%s: resumo falhou: %s", p["arxiv_id"], exc)
+                continue
+            data = result.to_dict()
+            store.save_summary(p["arxiv_id"], p["version"], data)
+            ok += 1
+            spent += result.custo_usd
+            flag = "" if result.fidelidade.ok else "  [avisos de fidelidade]"
+            print(f"{p['arxiv_id']}  {result.resumo.titulo_pt}{flag}\n    {result.resumo.o_que_fez}\n")
+        log.info("%d resumidos, %d falharam. Custo desta execução: US$ %.4f (total acumulado: US$ %.4f).",
+                 ok, failed, spent, store.total_cost())
+    return 0 if failed == 0 else 1
+
+
 def cmd_show(args: argparse.Namespace, settings: Settings) -> int:
     with PaperStore(args.db or settings.db_path) as store:
         for p in store.latest(args.limit):
             authors = ", ".join(p["authors"][:3]) + (" et al." if len(p["authors"]) > 3 else "")
-            print(f"{p['arxiv_id']} [{p['primary_category']}] {p['title']}\n    {authors}\n    {p['link']}\n")
+            print(f"{p['arxiv_id']} [{p['primary_category']}] {p['title']}\n    {authors}\n    {p['link']}")
+            summary = store.get_summary(p["arxiv_id"])
+            if summary:
+                r = summary["summary"]
+                print(f"    PT: {r['titulo_pt']}\n    O que fez: {r['o_que_fez']}\n"
+                      f"    Incerteza: {r['incerteza']['nivel']}")
+                if summary["warnings"]:
+                    print(f"    Avisos: {'; '.join(summary['warnings'])}")
+            print()
     return 0
 
 
@@ -64,6 +128,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--max-results", type=int, default=500, help="teto de papers por categoria na API")
     c.add_argument("--dry-run", action="store_true", help="mostra sem salvar")
     c.set_defaults(func=cmd_collect)
+
+    r = sub.add_parser("summarize", help="resume em PT-BR os papers ainda sem resumo (Claude)")
+    r.add_argument("-n", "--limit", type=int, default=10, help="máximo de papers nesta execução (controla custo)")
+    r.add_argument("--ids", nargs="+", help="resumir só estes IDs do arXiv")
+    r.add_argument("--estimate", action="store_true", help="só estima tokens e custo, sem chamar a API")
+    r.add_argument("--offline", action="store_true", help="usa resposta fixa (sem API, sem custo) para testar o fluxo")
+    r.set_defaults(func=cmd_summarize)
 
     s = sub.add_parser("show", help="lista os papers mais recentes do banco")
     s.add_argument("-n", "--limit", type=int, default=10)
