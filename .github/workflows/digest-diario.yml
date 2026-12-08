@@ -1,0 +1,111 @@
+name: Digest diário
+
+on:
+  schedule:
+    # O arXiv anuncia de domingo a quinta por volta das 20h ET (~00h UTC).
+    # 03:00 UTC de segunda a sexta = meia-noite em Brasília.
+    - cron: "0 3 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Máximo de papers a resumir"
+        default: "40"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: digest-diario
+  cancel-in-progress: false
+
+env:
+  ARXIV_CATEGORIES: ${{ vars.ARXIV_CATEGORIES || 'astro-ph.CO' }}
+  ARXIV_ANNOUNCE_TYPES: ${{ vars.ARXIV_ANNOUNCE_TYPES || 'new,cross' }}
+  USER_AGENT: astro-digest/0.1 (+https://github.com/${{ github.repository }})
+  DB_PATH: data/astro_digest.db
+  DATA_BRANCH: data
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # O banco fica num branch separado ("data") para não inchar o histórico do main.
+      - name: Restaurar banco do branch de dados
+        run: |
+          mkdir -p data
+          if git fetch --depth 1 origin "$DATA_BRANCH"; then
+            git show "origin/$DATA_BRANCH:astro_digest.db" > "$DB_PATH" || rm -f "$DB_PATH"
+          else
+            echo "Branch $DATA_BRANCH ainda não existe; começando um banco novo."
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Testes
+        run: python -m pytest -q
+
+      - name: Coletar papers do dia
+        run: python -m astro_digest collect
+
+      - name: Escolher provedor de resumo
+        id: provider
+        env:
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_API: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_OAUTH" = "true" ]; then echo "name=claude-code" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_API" = "true" ]; then echo "name=api" >> "$GITHUB_OUTPUT"
+          else echo "name=none" >> "$GITHUB_OUTPUT"; echo "Sem segredo de LLM: pulando resumos."; fi
+
+      - name: Instalar Claude Code
+        if: steps.provider.outputs.name == 'claude-code'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Resumir em PT-BR
+        if: steps.provider.outputs.name != 'none'
+        continue-on-error: true  # um paper que falha não deve impedir salvar o resto
+        env:
+          LLM_PROVIDER: ${{ steps.provider.outputs.name }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_MODEL: ${{ vars.CLAUDE_CODE_MODEL || 'haiku' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
+        run: python -m astro_digest summarize -n "${{ inputs.limit || '40' }}"
+
+      - name: Resumo da execução
+        if: always()
+        run: |
+          {
+            echo "## Digest $(date -u +%F)"
+            echo '```'
+            python -m astro_digest show -n 40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Salvar banco no branch de dados
+        if: always()
+        run: |
+          [ -f "$DB_PATH" ] || exit 0
+          tmp=$(mktemp -d)
+          cp "$DB_PATH" "$tmp/astro_digest.db"
+          cd "$tmp"
+          git init -q -b "$DATA_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin "$DATA_BRANCH"; then git reset -q --soft "origin/$DATA_BRANCH"; fi
+          git add astro_digest.db
+          git diff --cached --quiet && { echo "Sem mudanças no banco."; exit 0; }
+          git commit -qm "Dados de $(date -u +%F)"
+          git push -q origin "HEAD:$DATA_BRANCH"
