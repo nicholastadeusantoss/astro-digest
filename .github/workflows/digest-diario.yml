@@ -86,7 +86,7 @@ jobs:
           if [ "$LLM_PROVIDER" = "none" ]; then python -m astro_digest select --no-llm
           else python -m astro_digest select; fi
 
-      - name: Resumir em PT-BR
+      - name: Analisar os escolhidos (texto completo)
         if: steps.provider.outputs.name != 'none'
         continue-on-error: true  # um paper que falha não deve impedir salvar o resto
         env:
@@ -95,7 +95,7 @@ jobs:
           CLAUDE_CODE_MODEL: ${{ vars.CLAUDE_CODE_MODEL || 'haiku' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
-        run: python -m astro_digest summarize --selected
+        run: python -m astro_digest analyze
 
       - name: Resumo da execução
         if: always()

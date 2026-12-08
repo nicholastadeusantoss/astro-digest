@@ -64,6 +64,23 @@ CREATE TABLE IF NOT EXISTS selections (
     method      TEXT NOT NULL              -- llm | keywords
 );
 CREATE INDEX IF NOT EXISTS idx_selections_day ON selections(selected_on);
+
+CREATE TABLE IF NOT EXISTS analyses (
+    arxiv_id       TEXT PRIMARY KEY REFERENCES papers(arxiv_id),
+    paper_version  INTEGER NOT NULL,
+    source         TEXT NOT NULL,          -- fulltext | abstract
+    model          TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    analysis_json  TEXT NOT NULL,          -- AnalisePaper (JSON)
+    evidence_ok    INTEGER NOT NULL,
+    evidence_found INTEGER NOT NULL,       -- trechos citados encontrados no texto
+    evidence_total INTEGER NOT NULL,
+    warnings       TEXT NOT NULL,          -- JSON (lista)
+    input_tokens   INTEGER NOT NULL,
+    output_tokens  INTEGER NOT NULL,
+    cost_usd       REAL NOT NULL,
+    created_at     TEXT NOT NULL
+);
 """
 
 
@@ -160,6 +177,39 @@ class PaperStore:
         d["warnings"] = json.loads(d["warnings"])
         return d
 
+    def save_analysis(self, arxiv_id: str, paper_version: int, result: dict) -> None:
+        """Grava a análise de investigador. `result` é ResultadoAnalise.to_dict()."""
+        meta, ev = result["meta"], result["evidencias"]
+        with self.conn:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO analyses (arxiv_id, paper_version, source, model, prompt_version,
+                       analysis_json, evidence_ok, evidence_found, evidence_total, warnings, input_tokens,
+                       output_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (arxiv_id, paper_version, meta["fonte"], meta["modelo"], meta["prompt_version"],
+                 json.dumps(result["analise"], ensure_ascii=False), int(ev["ok"]), ev["encontrados"],
+                 ev["total"], json.dumps(ev["avisos"], ensure_ascii=False), meta["input_tokens"],
+                 meta["output_tokens"], meta["custo_usd"], _now()),
+            )
+
+    def get_analysis(self, arxiv_id: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM analyses WHERE arxiv_id = ?", (arxiv_id,)).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        d["analysis"] = json.loads(d.pop("analysis_json"))
+        d["warnings"] = json.loads(d["warnings"])
+        return d
+
+    def pending_analyses(self, ids: list[str]) -> list[dict]:
+        if not ids:
+            return []
+        rows = self.conn.execute(
+            f"""SELECT p.* FROM papers p LEFT JOIN analyses a ON a.arxiv_id = p.arxiv_id
+                WHERE p.arxiv_id IN ({','.join('?' * len(ids))})
+                  AND (a.arxiv_id IS NULL OR a.paper_version < p.version)""", ids
+        ).fetchall()
+        return [self._paper_row(r) for r in rows]
+
     def candidates(self, hours: int = 30) -> list[dict]:
         """Papers vistos nas últimas `hours` horas que ainda não foram selecionados em nenhum dia."""
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
@@ -181,13 +231,14 @@ class PaperStore:
     def selection(self, day: str) -> list[dict]:
         """Papers selecionados no dia, em ordem, com seleção e resumo."""
         rows = self.conn.execute(
-            "SELECT p.*, s.rank, s.score_ds, s.score_geral, s.reason, s.method FROM selections s "
+            "SELECT p.*, s.selected_on, s.rank, s.score_ds, s.score_geral, s.reason, s.method FROM selections s "
             "JOIN papers p ON p.arxiv_id = s.arxiv_id WHERE s.selected_on = ? ORDER BY s.rank", (day,)
         ).fetchall()
         out = []
         for r in rows:
             d = self._paper_row(r)
             d["summary"] = self.get_summary(d["arxiv_id"])
+            d["analysis"] = self.get_analysis(d["arxiv_id"])
             out.append(d)
         return out
 
@@ -196,7 +247,9 @@ class PaperStore:
         return row[0] if row else None
 
     def total_cost(self) -> float:
-        return self.conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM summaries").fetchone()[0]
+        return self.conn.execute(
+            "SELECT (SELECT COALESCE(SUM(cost_usd), 0) FROM summaries) + (SELECT COALESCE(SUM(cost_usd), 0) FROM analyses)"
+        ).fetchone()[0]
 
     @staticmethod
     def _paper_row(row: sqlite3.Row) -> dict:

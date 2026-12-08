@@ -58,8 +58,61 @@ def _authors(authors: list[str]) -> str:
     return ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
 
 
-def render_card(i: dict) -> str:
-    """Bloco HTML de um paper (usado no e-mail e no site)."""
+SITE_URL = os.getenv("SITE_URL", "https://nicholastadeusantoss.github.io/astro-digest")
+
+
+def _ev(ev: dict, full: bool) -> str:
+    if not full:
+        return f" <span style='color:#888;font-size:12px'>({escape(ev['local'])})</span>"
+    return (f"<blockquote style='margin:4px 0 8px;padding:4px 10px;border-left:3px solid #c9d3ea;color:#555;"
+            f"font-size:13px'>“{escape(ev['trecho'])}” <span style='color:#888'>({escape(ev['local'])})</span></blockquote>")
+
+
+def _analysis_body(i: dict, full: bool) -> str:
+    a = i["analysis"]
+    r = a["analysis"]
+    fonte = "texto completo" if a["source"] == "fulltext" else "só o abstract"
+    found = f"{a['evidence_found']}/{a['evidence_total']}"
+    ev_line = (f"<p style='font-size:12px;color:#666'>Lido: {fonte} · evidências citadas conferidas no texto: {found}"
+               f" · {escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}"
+               f" · incerteza {escape(r['incerteza']['nivel'])}: {escape(r['incerteza']['motivos'])}</p>")
+    avisos = (f"<p style='color:#a15c00;font-size:12px'>⚠ Checagem automática: {escape('; '.join(a['warnings']))}</p>"
+              if a["warnings"] else "")
+    resultados = r["resultados"] if full else r["resultados"][:3]
+    res_html = "".join(f"<li>{escape(x['afirmacao'])}{_ev(x['evidencia'], full)}</li>" for x in resultados)
+    head = f"""
+      <p style="margin:4px 0 8px;font-size:15px;color:#333"><i>{escape(r['titulo_pt'])}</i></p>
+      <p><b>TL;DR:</b> {escape(r['tldr'])}</p>
+      <p><b>Problema:</b> {escape(r['problema'])}</p>"""
+    if not full:
+        link = f"{SITE_URL}/dias/{i['selected_on']}.html" if i.get("selected_on") else SITE_URL
+        return head + f"""
+      <p><b>Resultados-chave:</b></p><ul>{res_html}</ul>
+      <p><b>Para ciência de dados:</b> {escape(r['relevancia_ciencia_de_dados'])}</p>
+      {ev_line}{avisos}
+      <p style="font-size:13px"><a href="{escape(link)}">Análise completa no site →</a></p>"""
+    m = r["metodo"]
+    lim = "".join(f"<li>{escape(x)}</li>" for x in r["limitacoes_dos_autores"]) or "<li>Não mencionadas.</li>"
+    obs = "".join(f"<li>{escape(x['ponto'])}{_ev(x['evidencia'], True)}</li>" for x in r["observacoes_criticas"])
+    rep = r["reprodutibilidade"]
+    links = " ".join(f"<a href='{escape(u)}'>{escape(u)}</a>" for u in rep["links"])
+    termos = "".join(f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r["termos_tecnicos"])
+    return head + f"""
+      <p><b>Método</b></p><ul>
+        <li><b>Dados:</b> {escape(m['dados'])}</li>
+        <li><b>Técnicas:</b> {escape(m['tecnicas'])}</li>
+        <li><b>Métricas e comparações:</b> {escape(m['metricas_e_comparacoes'])}</li></ul>
+      <p><b>Resultados-chave</b></p><ul>{res_html}</ul>
+      <p><b>Limitações declaradas pelos autores</b></p><ul>{lim}</ul>
+      {f"<p><b>Observações críticas (inferência do modelo, com evidência)</b></p><ul>{obs}</ul>" if obs else ""}
+      <p><b>Reprodutibilidade:</b> código: {escape(rep['codigo'])}; dados: {escape(rep['dados'])} {links}</p>
+      <p><b>Para ciência de dados:</b> {escape(r['relevancia_ciencia_de_dados'])}</p>
+      {f'<p><b>Termos</b></p><ul style="font-size:13px;color:#444">{termos}</ul>' if termos else ''}
+      {ev_line}{avisos}"""
+
+
+def render_card(i: dict, full: bool = False) -> str:
+    """Bloco HTML de um paper. `full=True` (site) mostra a análise inteira com os trechos citados."""
     title = escape(clean_latex(i["title"]))
     meta = f"{escape(i['arxiv_id'])} · {escape(i['primary_category'])} · {escape(_authors(i['authors']))}"
     badge = "novo" if i["announce_type"] == "new" else "cross-list"
@@ -70,7 +123,9 @@ def render_card(i: dict) -> str:
     why = (f"<p style='background:#f6f8fc;padding:6px 8px;border-radius:4px;font-size:13px'>"
            f"<b>Por que ler:</b> {escape(i['reason'])}</p>") if i.get("reason") else ""
     s = i["summary"]
-    if s:
+    if i.get("analysis"):
+        body = _analysis_body(i, full)
+    elif s:
         r = s["summary"]
         termos = "".join(
             f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r.get("termos_tecnicos", [])
@@ -124,7 +179,9 @@ def render_text(items: list[dict], date: str) -> str:
         lines.append(f"* {clean_latex(i['title'])}\n  {i['link']}")
         if i.get("reason"):
             lines.append(f"  Por que ler: {i['reason']}")
-        if i["summary"]:
+        if i.get("analysis"):
+            lines.append(f"  TL;DR: {i['analysis']['analysis']['tldr']}")
+        elif i["summary"]:
             r = i["summary"]["summary"]
             lines.append(f"  {r['titulo_pt']}\n  O que fez: {r['o_que_fez']}")
         lines.append("")

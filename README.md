@@ -119,7 +119,7 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 
 1. restaura o banco SQLite do branch `data`, que guarda só os dados para não inchar o histórico do `main`;
 2. roda os testes e coleta os papers do dia;
-3. escolhe os 3 papers do dia (`select`) e resume só esses;
+3. escolhe os 3 papers do dia (`select`) e faz a análise de investigador de cada um (`analyze`);
 4. publica a lista do dia no resumo da execução, na aba Actions;
 5. salva o banco atualizado de volta no branch `data`;
 6. gera e publica o site no GitHub Pages.
@@ -137,6 +137,26 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 Sem nenhum dos dois segredos, o workflow só coleta. Para rodar na hora, use Actions → Digest diário → Run workflow.
 
 Para baixar o banco: `git fetch origin data && git show origin/data:astro_digest.db > data/astro_digest.db`.
+
+## Análise de investigador (texto completo)
+
+Os 3 papers escolhidos não recebem só um resumo: o comando `analyze` baixa o **texto completo** da versão HTML do arXiv (`arxiv.org/html/<id>`, com o abstract como plano B quando não existe) e aplica um protocolo de leitura em camadas:
+
+1. **Triagem**: pergunta de pesquisa, lacuna e contribuição.
+2. **Auditoria de método** com lente de ciência de dados: dados e amostras, técnicas, métricas, baselines e validação; riscos como vazamento de dados ou viés só quando o texto der base.
+3. **Evidência rastreada**: cada resultado e cada crítica vem com o local (Seção, Tabela, Figura) e um **trecho literal** do paper.
+4. **Crítica fundamentada**: limitações declaradas pelos autores ficam separadas das observações do modelo, e toda observação precisa de evidência.
+5. **Síntese**: TL;DR, reprodutibilidade (código, dados, links) e "o que um cientista de dados aprende aqui".
+
+**Checagem automática** (`astro_digest/analise/validacao.py`): cada trecho citado é procurado no texto-fonte (tolerando espaços, aspas, LaTeX e reticências), números da análise precisam existir no texto e links de código/dados precisam aparecer no paper. O resultado ("evidências conferidas: 4/5") e os avisos vão para o e-mail e para o site.
+
+O e-mail mostra TL;DR, problema e resultados-chave, com link para a análise completa no site. Custo com Haiku: ~US$ 0,003 por paper (~15 mil tokens de entrada).
+
+```bash
+python -m astro_digest analyze                  # selecionados de hoje
+python -m astro_digest analyze --ids 2612.09353 # um paper específico
+python -m astro_digest analyze --no-fulltext    # só abstract
+```
 
 ## Site (GitHub Pages)
 
@@ -189,6 +209,8 @@ python -m astro_digest digest --send                     # envia (usa SMTP_* do 
 
 `selections`: `arxiv_id` (PK), `selected_on`, `rank`, `score_ds`, `score_geral`, `reason`, `method`.
 
+`analyses`: `arxiv_id` (PK), `source` (fulltext/abstract), `analysis_json`, `evidence_found`/`evidence_total`, `warnings`, tokens e custo.
+
 `summaries`: `arxiv_id` (PK), `paper_version`, `model`, `prompt_version`, `summary_json`, `fidelity_ok`, `warnings` (JSON), `input_tokens`, `output_tokens`, `cost_usd`, `created_at`.
 
 ```bash
@@ -212,10 +234,12 @@ astro_digest/
   parsers.py       # RSS diário e API Atom -> Paper
   arxiv_client.py  # HTTP com limite de taxa e novas tentativas
   storage.py       # SQLite com deduplicação
-  cli.py           # comandos collect, select, summarize, digest, site e show
+  cli.py           # comandos collect, select, analyze, summarize, digest, site e show
   digest.py        # digest em HTML/texto e envio por SMTP
   ranking.py       # Fase 3: pontuação por palavras-chave + reordenação por LLM
   site.py          # site estático para o GitHub Pages
+  fulltext.py      # texto completo a partir do HTML do arXiv
+  analise/         # análise de investigador: schema, protocolo, checagem de evidências
   resumo/          # Fase 2: schema, prompt, provedores de LLM, validação e custo
 tests/
 ```

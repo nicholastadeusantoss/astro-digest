@@ -42,7 +42,7 @@ def cmd_collect(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _make_provider(offline: bool, name: str | None = None):
+def _make_provider(offline: bool, name: str | None = None, max_tokens: int = 4000):
     import os
 
     from astro_digest.resumo import ClaudeCodeProvider, ClaudeProvider, FakeProvider
@@ -53,7 +53,7 @@ def _make_provider(offline: bool, name: str | None = None):
     if name == "claude-code":
         return ClaudeCodeProvider()
     if name == "api":
-        return ClaudeProvider()
+        return ClaudeProvider(max_tokens=max_tokens)
     raise ValueError(f"LLM_PROVIDER inválido: {name!r} (use 'api' ou 'claude-code')")
 
 
@@ -139,6 +139,46 @@ def cmd_select(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def cmd_analyze(args: argparse.Namespace, settings: Settings) -> int:
+    """Análise de investigador (texto completo) dos papers selecionados hoje ou de --ids."""
+    from astro_digest.analise import analisar_paper
+    from astro_digest.fulltext import fetch_fulltext
+    from astro_digest.resumo import ResumoInvalido
+    from astro_digest.resumo.providers import ErroProvider
+
+    with PaperStore(args.db or settings.db_path) as store:
+        ids = args.ids or [p["arxiv_id"] for p in store.selection(_today())]
+        papers = store.pending_analyses(ids)
+        if not papers:
+            log.info("Nada a analisar (sem seleção hoje ou já analisados).")
+            return 0
+        if args.offline:
+            from astro_digest.analise import exemplo_offline_json
+            from astro_digest.resumo import FakeProvider
+
+            provider = FakeProvider(exemplo_offline_json())
+        else:
+            provider = _make_provider(False, args.provider, max_tokens=8000)
+        client = None if (args.no_fulltext or args.offline) else ArxivClient(settings.user_agent, settings.request_delay)
+        ok = failed = 0
+        spent = 0.0
+        for p in papers:
+            texto = fetch_fulltext(client, p["arxiv_id"], p["version"]) if client else None
+            try:
+                r = analisar_paper(p["title"], p["abstract"], provider, fulltext=texto, categorias=p["categories"])
+            except (ResumoInvalido, ErroProvider, ValueError) as exc:
+                failed += 1
+                log.warning("%s: análise falhou: %s", p["arxiv_id"], exc)
+                continue
+            store.save_analysis(p["arxiv_id"], p["version"], r.to_dict())
+            ok += 1
+            spent += r.custo_usd
+            log.info("%s [%s] evidências %d/%d  %s", p["arxiv_id"], r.fonte, r.evidencias.encontrados,
+                     r.evidencias.total, r.analise.tldr)
+        log.info("%d analisados, %d falharam. Custo: US$ %.4f (acumulado US$ %.4f).", ok, failed, spent, store.total_cost())
+    return 0 if failed == 0 else 1
+
+
 def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import datetime
     from pathlib import Path
@@ -212,6 +252,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--provider", choices=["api", "claude-code"],
                    help="api = chave da Anthropic; claude-code = sua assinatura via `claude -p` (padrão: LLM_PROVIDER, ou claude-code)")
     r.set_defaults(func=cmd_summarize)
+
+    an = sub.add_parser("analyze", help="análise de investigador (texto completo) dos selecionados de hoje")
+    an.add_argument("--ids", nargs="+", help="analisar estes IDs em vez da seleção do dia")
+    an.add_argument("--no-fulltext", action="store_true", help="usar só o abstract")
+    an.add_argument("--offline", action="store_true", help="LLM falso, sem rede (testes)")
+    an.add_argument("--provider", choices=["api", "claude-code"])
+    an.set_defaults(func=cmd_analyze)
 
     sel = sub.add_parser("select", help="escolhe os N papers do dia (prioriza ciência de dados)")
     sel.add_argument("--top", type=int, help="quantos papers (padrão TOP_N ou 3)")
