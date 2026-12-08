@@ -15,7 +15,13 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
+import io
+import logging
+
+log = logging.getLogger(__name__)
+
 HTML_URL = "https://arxiv.org/html/{arxiv_id}v{version}"
+PDF_URL = "https://arxiv.org/pdf/{arxiv_id}v{version}"
 MAX_CHARS = 60_000  # ~15 mil tokens; corta o fim (apêndices) se passar
 
 _SKIP_TAGS = {"script", "style", "nav", "header", "footer", "button", "svg"}
@@ -93,11 +99,47 @@ def html_to_text(html: str, max_chars: int = MAX_CHARS) -> str:
     return text
 
 
-def fetch_fulltext(client, arxiv_id: str, version: int) -> str | None:
-    """Baixa e limpa o HTML do arXiv. Retorna None se não houver versão HTML ou se vier vazio."""
+def pdf_to_text(data: bytes, max_chars: int = MAX_CHARS) -> str:
+    """Texto do PDF com pypdf; descarta a lista de referências do fim, quando a acha."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    pages = []
+    for page in reader.pages:
+        try:
+            pages.append(page.extract_text() or "")
+        except Exception:  # página com fonte/codificação problemática
+            continue
+    text = "\n".join(pages)
+    # corta a partir do último cabeçalho "References"/"Bibliography" na metade final do texto
+    matches = [m.start() for m in re.finditer(r"\n\s*(References|REFERENCES|Bibliography)\s*\n", text)]
+    if matches and matches[-1] > len(text) * 0.5:
+        text = text[:matches[-1]]
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) > max_chars:
+        text = text[:max_chars].rsplit("\n", 1)[0] + "\n\n[... texto cortado por tamanho ...]"
+    return text
+
+
+def fetch_fulltext(client, arxiv_id: str, version: int) -> tuple[str | None, str]:
+    """Texto completo do paper: tenta o HTML do arXiv e, se não houver, o PDF.
+
+    Retorna (texto, origem) com origem "html", "pdf" ou "" (nenhum; quem chama usa o abstract).
+    """
     try:
         raw = client._get(HTML_URL.format(arxiv_id=arxiv_id, version=version))
-    except Exception:  # 404 (sem HTML), rede etc.: quem chama cai para o abstract
-        return None
-    text = html_to_text(raw.decode("utf-8", errors="replace"))
-    return text if len(text) > 2_000 else None  # páginas de erro/aviso são curtas
+        text = html_to_text(raw.decode("utf-8", errors="replace"))
+        if len(text) > 2_000:
+            return text, "html"
+        log.warning("%s: HTML do arXiv curto demais (%d caracteres); tentando o PDF.", arxiv_id, len(text))
+    except Exception as exc:
+        log.warning("%s: HTML do arXiv indisponível (%s); tentando o PDF.", arxiv_id, exc)
+    try:
+        text = pdf_to_text(client._get(PDF_URL.format(arxiv_id=arxiv_id, version=version)))
+        if len(text) > 2_000:
+            return text, "pdf"
+        log.warning("%s: PDF sem texto extraível (%d caracteres).", arxiv_id, len(text))
+    except Exception as exc:
+        log.warning("%s: PDF indisponível (%s).", arxiv_id, exc)
+    return None, ""

@@ -206,7 +206,7 @@ class PaperStore:
         rows = self.conn.execute(
             f"""SELECT p.* FROM papers p LEFT JOIN analyses a ON a.arxiv_id = p.arxiv_id
                 WHERE p.arxiv_id IN ({','.join('?' * len(ids))})
-                  AND (a.arxiv_id IS NULL OR a.paper_version < p.version)""", ids
+                  AND (a.arxiv_id IS NULL OR a.paper_version < p.version OR a.source = 'abstract')""", ids
         ).fetchall()
         return [self._paper_row(r) for r in rows]
 

@@ -163,7 +163,7 @@ def cmd_analyze(args: argparse.Namespace, settings: Settings) -> int:
         ok = failed = 0
         spent = 0.0
         for p in papers:
-            texto = fetch_fulltext(client, p["arxiv_id"], p["version"]) if client else None
+            texto, origem = fetch_fulltext(client, p["arxiv_id"], p["version"]) if client else (None, "")
             try:
                 r = analisar_paper(p["title"], p["abstract"], provider, fulltext=texto, categorias=p["categories"])
             except (ResumoInvalido, ErroProvider, ValueError) as exc:
@@ -173,7 +173,7 @@ def cmd_analyze(args: argparse.Namespace, settings: Settings) -> int:
             store.save_analysis(p["arxiv_id"], p["version"], r.to_dict())
             ok += 1
             spent += r.custo_usd
-            log.info("%s [%s] evidências %d/%d  %s", p["arxiv_id"], r.fonte, r.evidencias.encontrados,
+            log.info("%s [%s] evidências %d/%d  %s", p["arxiv_id"], origem or r.fonte, r.evidencias.encontrados,
                      r.evidencias.total, r.analise.tldr)
         log.info("%d analisados, %d falharam. Custo: US$ %.4f (acumulado US$ %.4f).", ok, failed, spent, store.total_cost())
     return 0 if failed == 0 else 1

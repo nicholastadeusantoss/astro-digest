@@ -12,45 +12,45 @@ from astro_digest.resumo.schema import Incerteza, TermoTecnico, TipoEstudo, _Bas
 class Evidencia(_Base):
     local: str = Field(min_length=1, max_length=80,
                        description="Onde está no texto: 'Abstract', 'Seção 3.2', 'Tabela 1', 'Figura 4'...")
-    trecho: str = Field(min_length=1, max_length=400,
+    trecho: str = Field(min_length=1, max_length=600,
                         description="Trecho copiado literalmente do texto (no idioma original), curto.")
 
 
 class Resultado(_Base):
-    afirmacao: str = Field(min_length=1, max_length=400, description="Resultado-chave, em português.")
+    afirmacao: str = Field(min_length=1, max_length=600, description="Resultado-chave, em português.")
     evidencia: Evidencia
 
 
 class Observacao(_Base):
-    ponto: str = Field(min_length=1, max_length=400,
+    ponto: str = Field(min_length=1, max_length=600,
                        description="Limitação, ameaça à validade ou ressalva percebida por você (inferência).")
     evidencia: Evidencia
 
 
 class Metodo(_Base):
-    dados: str = Field(min_length=1, max_length=500, description="Dados, amostras, simulações, levantamentos.")
-    tecnicas: str = Field(min_length=1, max_length=500, description="Técnicas, modelos e algoritmos.")
-    metricas_e_comparacoes: str = Field(min_length=1, max_length=500,
+    dados: str = Field(min_length=1, max_length=750, description="Dados, amostras, simulações, levantamentos.")
+    tecnicas: str = Field(min_length=1, max_length=750, description="Técnicas, modelos e algoritmos.")
+    metricas_e_comparacoes: str = Field(min_length=1, max_length=750,
                                         description="Métricas de avaliação, baselines e validação.")
 
 
 class Reprodutibilidade(_Base):
-    codigo: str = Field(min_length=1, max_length=200, description="Disponibilidade do código, ou 'não mencionado'.")
-    dados: str = Field(min_length=1, max_length=200, description="Disponibilidade dos dados, ou 'não mencionado'.")
+    codigo: str = Field(min_length=1, max_length=300, description="Disponibilidade do código, ou 'não mencionado'.")
+    dados: str = Field(min_length=1, max_length=300, description="Disponibilidade dos dados, ou 'não mencionado'.")
     links: list[str] = Field(max_length=5, description="URLs que aparecem no texto (código/dados). Vazio se não houver.")
 
 
 class AnalisePaper(_Base):
-    titulo_pt: str = Field(min_length=1, max_length=250)
-    tldr: str = Field(min_length=1, max_length=350, description="Uma frase: o que o paper faz e o resultado central.")
-    problema: str = Field(min_length=1, max_length=700, description="Pergunta de pesquisa e lacuna que o trabalho ataca.")
+    titulo_pt: str = Field(min_length=1, max_length=375)
+    tldr: str = Field(min_length=1, max_length=525, description="Uma frase: o que o paper faz e o resultado central.")
+    problema: str = Field(min_length=1, max_length=1050, description="Pergunta de pesquisa e lacuna que o trabalho ataca.")
     metodo: Metodo
     resultados: list[Resultado] = Field(min_length=1, max_length=5)
     limitacoes_dos_autores: list[str] = Field(max_length=5,
                                               description="Limitações que os próprios autores declaram.")
     observacoes_criticas: list[Observacao] = Field(max_length=4)
     reprodutibilidade: Reprodutibilidade
-    relevancia_ciencia_de_dados: str = Field(min_length=1, max_length=400,
+    relevancia_ciencia_de_dados: str = Field(min_length=1, max_length=600,
                                              description="O que um cientista de dados aprende ou reaproveita aqui.")
     termos_tecnicos: list[TermoTecnico] = Field(max_length=6)
     tipo_de_estudo: TipoEstudo
