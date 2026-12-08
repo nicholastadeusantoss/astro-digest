@@ -58,6 +58,48 @@ def _authors(authors: list[str]) -> str:
     return ", ".join(authors[:3]) + (" et al." if len(authors) > 3 else "")
 
 
+def render_card(i: dict) -> str:
+    """Bloco HTML de um paper (usado no e-mail e no site)."""
+    title = escape(clean_latex(i["title"]))
+    meta = f"{escape(i['arxiv_id'])} · {escape(i['primary_category'])} · {escape(_authors(i['authors']))}"
+    badge = "novo" if i["announce_type"] == "new" else "cross-list"
+    if "rank" in i:
+        badge = f"#{i['rank']} · {badge}"
+        if i.get("score_ds", 0) >= 6:
+            badge += " · ciência de dados"
+    why = (f"<p style='background:#f6f8fc;padding:6px 8px;border-radius:4px;font-size:13px'>"
+           f"<b>Por que ler:</b> {escape(i['reason'])}</p>") if i.get("reason") else ""
+    s = i["summary"]
+    if s:
+        r = s["summary"]
+        termos = "".join(
+            f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r.get("termos_tecnicos", [])
+        )
+        avisos = (
+            f"<p style='color:#a15c00;font-size:12px'>⚠ Checagem automática: {escape('; '.join(s['warnings']))}</p>"
+            if s["warnings"] else ""
+        )
+        body = f"""
+          <p style="margin:4px 0 8px;font-size:15px;color:#333"><i>{escape(r['titulo_pt'])}</i></p>
+          <p><b>O que fez:</b> {escape(r['o_que_fez'])}</p>
+          <p><b>Como:</b> {escape(r['como_fez'])}</p>
+          <p><b>Por que importa:</b> {escape(r['por_que_importa'])}</p>
+          {f'<ul style="font-size:13px;color:#444">{termos}</ul>' if termos else ''}
+          <p style="font-size:12px;color:#666">{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}
+             · incerteza {escape(r['incerteza']['nivel'])}: {escape(r['incerteza']['motivos'])}</p>
+          {avisos}"""
+    else:
+        body = "<p style='color:#666'><i>Resumo ainda não gerado.</i></p>"
+    return f"""
+      <div style="border-top:1px solid #ddd;padding:14px 0">
+        <span style="font-size:11px;background:#eef;padding:2px 6px;border-radius:4px">{badge}</span>
+        <h3 style="margin:6px 0 2px;font-size:17px"><a href="{escape(i['link'])}" style="color:#1a3d7c">{title}</a></h3>
+        <div style="font-size:12px;color:#777">{meta}</div>
+        {why}
+        {body}
+      </div>"""
+
+
 def render_html(items: list[dict], date: str) -> str:
     n_sum = sum(1 for i in items if i["summary"])
     if items and "rank" in items[0]:
@@ -65,46 +107,7 @@ def render_html(items: list[dict], date: str) -> str:
                  "(machine learning, estatística, métodos computacionais).")
     else:
         intro = f"{len(items)} papers no anúncio mais recente, {n_sum} com resumo em português."
-    cards = []
-    for i in items:
-        title = escape(clean_latex(i["title"]))
-        meta = f"{escape(i['arxiv_id'])} · {escape(i['primary_category'])} · {escape(_authors(i['authors']))}"
-        badge = "novo" if i["announce_type"] == "new" else "cross-list"
-        if "rank" in i:
-            badge = f"#{i['rank']} · {badge}"
-            if i.get("score_ds", 0) >= 6:
-                badge += " · ciência de dados"
-        why = (f"<p style='background:#f6f8fc;padding:6px 8px;border-radius:4px;font-size:13px'>"
-               f"<b>Por que ler:</b> {escape(i['reason'])}</p>") if i.get("reason") else ""
-        s = i["summary"]
-        if s:
-            r = s["summary"]
-            termos = "".join(
-                f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r.get("termos_tecnicos", [])
-            )
-            avisos = (
-                f"<p style='color:#a15c00;font-size:12px'>⚠ Checagem automática: {escape('; '.join(s['warnings']))}</p>"
-                if s["warnings"] else ""
-            )
-            body = f"""
-              <p style="margin:4px 0 8px;font-size:15px;color:#333"><i>{escape(r['titulo_pt'])}</i></p>
-              <p><b>O que fez:</b> {escape(r['o_que_fez'])}</p>
-              <p><b>Como:</b> {escape(r['como_fez'])}</p>
-              <p><b>Por que importa:</b> {escape(r['por_que_importa'])}</p>
-              {f'<ul style="font-size:13px;color:#444">{termos}</ul>' if termos else ''}
-              <p style="font-size:12px;color:#666">{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}
-                 · incerteza {escape(r['incerteza']['nivel'])}: {escape(r['incerteza']['motivos'])}</p>
-              {avisos}"""
-        else:
-            body = "<p style='color:#666'><i>Resumo ainda não gerado.</i></p>"
-        cards.append(f"""
-          <div style="border-top:1px solid #ddd;padding:14px 0">
-            <span style="font-size:11px;background:#eef;padding:2px 6px;border-radius:4px">{badge}</span>
-            <h3 style="margin:6px 0 2px;font-size:17px"><a href="{escape(i['link'])}" style="color:#1a3d7c">{title}</a></h3>
-            <div style="font-size:12px;color:#777">{meta}</div>
-            {why}
-            {body}
-          </div>""")
+    cards = [render_card(i) for i in items]
     return f"""<!DOCTYPE html><html lang="pt-BR"><body style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:auto;padding:16px;line-height:1.45">
 <h1 style="font-size:22px;margin-bottom:2px">🔭 Digest astro-ph · {escape(date)}</h1>
 <p style="color:#555;margin-top:0">{intro}
