@@ -2,7 +2,7 @@
 
 🌐 [nicholastadeusantoss.github.io/astro-digest](https://nicholastadeusantoss.github.io/astro-digest/)
 
-Pipeline que acompanha diariamente os papers novos do **arXiv astro-ph** e (nas próximas fases) gera resumos em português com um LLM.
+Pipeline em Python que acompanha diariamente os papers novos do **arXiv astro-ph**, escolhe os 3 mais relevantes para ciência de dados aplicada à astrofísica, resume em português com o Claude e entrega por e-mail e num site.
 
 > **Status:** Fase 1 (coletor) concluída e Fase 2 (resumos em PT-BR com Claude) integrada. Baixa os papers anunciados no dia, salva em SQLite sem duplicatas e gera resumos estruturados em JSON com checagem de fidelidade.
 
