@@ -68,18 +68,27 @@ INFO Total no banco: 41 papers (41 novos nesta execução).
 
 Cada resumo segue um formato fixo: título em PT, o que fez, como fez, por que importa, termos técnicos explicados, tipo de estudo e nível de incerteza. O modelo só vê título e abstract, e uma checagem automática sinaliza números ou termos que não aparecem no abstract.
 
+Há dois provedores, escolhidos por `LLM_PROVIDER` no `.env` ou por `--provider`:
+
+| Provedor | Como autentica | Custo |
+|---|---|---|
+| `claude-code` (padrão) | Login do [Claude Code](https://code.claude.com) na máquina (`claude` → login uma vez) | Usa os limites da sua assinatura, sem cobrança por token |
+| `api` | `ant auth login` ou `ANTHROPIC_API_KEY` | Cobrado por token no Claude Console |
+
 ```bash
-# credencial: `ant auth login` ou ANTHROPIC_API_KEY no .env
-python -m astro_digest summarize --estimate      # estima tokens e custo, sem chamar a API
-python -m astro_digest summarize --offline -n 3  # testa o fluxo com resposta fixa, sem custo
+python -m astro_digest summarize --estimate      # estima tokens e custo de API, sem chamar nada
+python -m astro_digest summarize --offline -n 3  # testa o fluxo com resposta fixa
 python -m astro_digest summarize -n 5            # resume os 5 papers pendentes mais recentes
+python -m astro_digest summarize --provider api -n 5
 python -m astro_digest summarize --ids 2612.08590
 python -m astro_digest show -n 5                 # mostra papers com o resumo
 ```
 
+Com `claude-code`, cada paper vira uma chamada `claude -p` com `--json-schema` (saída estruturada), ferramentas desligadas e uma pasta temporária vazia como diretório de trabalho. É mais lento que a API (alguns segundos por paper) e conta nos limites da assinatura.
+
 Só são resumidos papers sem resumo (ou com versão nova no arXiv), então rodar de novo não gasta duas vezes. O `-n` (padrão 10) limita o custo de cada execução, e o custo acumulado aparece no fim.
 
-**Custo aproximado por paper** (~1.600 tokens de entrada e ~600 de saída; confira os preços atuais na página de preços da Anthropic): Opus 5.5 ~US$ 0,018, Sonnet 5.5 ~US$ 0,009, Haiku 5.5 ~US$ 0,0005. Com ~30 papers por dia, dá entre ~US$ 0,50 e ~US$ 16 por mês, dependendo do modelo (`CLAUDE_MODEL`).
+**Custo aproximado por paper com `api`** (~1.600 tokens de entrada e ~600 de saída; confira os preços atuais na página de preços da Anthropic): Opus 5.5 ~US$ 0,018, Sonnet 5.5 ~US$ 0,009, Haiku 5.5 ~US$ 0,0005. Com ~30 papers por dia, dá entre ~US$ 0,50 e ~US$ 16 por mês, dependendo do modelo (`CLAUDE_MODEL`).
 
 ### Quando rodar
 
@@ -94,8 +103,10 @@ O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de N
 | `DB_PATH` | `data/astro_digest.db` | Arquivo SQLite |
 | `ARXIV_REQUEST_DELAY` | `3` | Segundos entre requisições (mínimo 3) |
 | `USER_AGENT` | `astro-digest/0.1` | Identificação do cliente |
+| `LLM_PROVIDER` | `claude-code` | `claude-code` (assinatura) ou `api` (chave da Anthropic) |
+| `CLAUDE_CODE_MODEL` | (padrão do Claude Code) | Modelo no `claude-code`: `haiku`, `sonnet`, `opus` |
 | `ANTHROPIC_API_KEY` | (vazio) | Chave da API do Claude, se não usar `ant auth login` |
-| `CLAUDE_MODEL` | `claude-opus-5-5` | Modelo usado nos resumos |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | Modelo no provedor `api` |
 | `CLAUDE_EFFORT` | `low` | Esforço de raciocínio (`low`, `medium`, `high`) |
 | `CLAUDE_FALLBACKS` | `1` | Refaz o pedido em outro modelo se houver recusa |
 

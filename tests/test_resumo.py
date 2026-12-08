@@ -189,3 +189,43 @@ def test_claude_erros(stop):
     prov, _ = _claude_falso(_resp(stop=stop))
     with pytest.raises(ErroProvider):
         prov.gerar_json("sys", "user", json_schema())
+
+
+# --- ClaudeCodeProvider (sem executar o Claude Code de verdade) ---
+import subprocess
+
+from astro_digest.resumo import ClaudeCodeProvider
+
+
+def _fake_run(stdout: str, returncode: int = 0, chamadas: list | None = None):
+    def run(cmd, **kw):
+        if chamadas is not None:
+            chamadas.append((cmd, kw))
+        return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr="")
+    return run
+
+
+def test_claude_code_monta_comando_e_le_structured_output():
+    chamadas: list = []
+    saida = json.dumps({"is_error": False, "structured_output": resumo_valido(),
+                        "usage": {"input_tokens": 1200, "output_tokens": 400}})
+    prov = ClaudeCodeProvider(modelo="haiku", runner=_fake_run(saida, chamadas=chamadas))
+    r = resumir_paper(TITULO, ABSTRACT, prov)
+    assert r.resumo.titulo_pt.startswith("Uma medida")
+    assert r.custo_usd == 0  # assinatura: sem custo por token
+    cmd, kw = chamadas[0]
+    assert cmd[:2] == ["claude", "-p"] and "--json-schema" in cmd
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert cmd[cmd.index("--model") + 1] == "haiku"
+    assert TITULO in kw["input"]
+
+
+@pytest.mark.parametrize("saida, rc", [
+    (json.dumps({"is_error": True, "result": "Not logged in"}), 1),
+    (json.dumps({"is_error": False, "result": "texto"}), 0),
+    ("isto não é json", 1),
+])
+def test_claude_code_erros(saida, rc):
+    prov = ClaudeCodeProvider(runner=_fake_run(saida, rc))
+    with pytest.raises(ErroProvider):
+        prov.gerar_json("s", "u", json_schema())

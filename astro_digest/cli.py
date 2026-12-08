@@ -42,10 +42,19 @@ def cmd_collect(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _make_provider(offline: bool):
-    from astro_digest.resumo import ClaudeProvider, FakeProvider
+def _make_provider(offline: bool, name: str | None = None):
+    import os
 
-    return FakeProvider() if offline else ClaudeProvider()
+    from astro_digest.resumo import ClaudeCodeProvider, ClaudeProvider, FakeProvider
+
+    if offline:
+        return FakeProvider()
+    name = name or os.getenv("LLM_PROVIDER", "claude-code")
+    if name == "claude-code":
+        return ClaudeCodeProvider()
+    if name == "api":
+        return ClaudeProvider()
+    raise ValueError(f"LLM_PROVIDER inválido: {name!r} (use 'api' ou 'claude-code')")
 
 
 def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
@@ -77,7 +86,7 @@ def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
                      len(papers), tokens_in, model, cost)
             return 0
 
-        provider = _make_provider(args.offline)
+        provider = _make_provider(args.offline, args.provider)
         ok = failed = 0
         spent = 0.0
         for p in papers:
@@ -134,6 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--ids", nargs="+", help="resumir só estes IDs do arXiv")
     r.add_argument("--estimate", action="store_true", help="só estima tokens e custo, sem chamar a API")
     r.add_argument("--offline", action="store_true", help="usa resposta fixa (sem API, sem custo) para testar o fluxo")
+    r.add_argument("--provider", choices=["api", "claude-code"],
+                   help="api = chave da Anthropic; claude-code = sua assinatura via `claude -p` (padrão: LLM_PROVIDER, ou claude-code)")
     r.set_defaults(func=cmd_summarize)
 
     s = sub.add_parser("show", help="lista os papers mais recentes do banco")
