@@ -52,10 +52,10 @@ class Incerteza(_Base):
 
 class ResumoPaper(_Base):
     titulo_pt: str = Field(min_length=1, max_length=250, description="Título traduzido para o português.")
-    o_que_fez: str = Field(min_length=1, max_length=600, description="O que o trabalho fez/encontrou. 1 a 3 frases.")
-    como_fez: str = Field(min_length=1, max_length=600, description="Dados, métodos, instrumentos. 1 a 3 frases.")
+    o_que_fez: str = Field(min_length=1, max_length=900, description="O que o trabalho fez/encontrou. 1 a 3 frases.")
+    como_fez: str = Field(min_length=1, max_length=900, description="Dados, métodos, instrumentos. 1 a 3 frases.")
     por_que_importa: str = Field(
-        min_length=1, max_length=600, description="Por que importa, segundo os próprios autores. 1 a 2 frases."
+        min_length=1, max_length=900, description="Por que importa, segundo os próprios autores. 1 a 2 frases."
     )
     termos_tecnicos: list[TermoTecnico] = Field(
         max_length=6, description="De 0 a 6 termos técnicos do abstract que um leigo informado não conheceria."

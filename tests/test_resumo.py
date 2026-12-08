@@ -74,7 +74,7 @@ def test_json_valido():
         json.dumps(resumo_valido(campo_extra="x")),  # campo a mais
         json.dumps(resumo_valido(incerteza={"nivel": "talvez", "motivos": "x"})),  # enum inválido
         json.dumps(resumo_valido(o_que_fez="")),  # vazio
-        json.dumps(resumo_valido(o_que_fez="x" * 601)),  # longo demais
+        json.dumps(resumo_valido(o_que_fez="x" * 901)),  # longo demais
         json.dumps(resumo_valido(termos_tecnicos=[{"termo": "a", "explicacao": "b"}] * 7)),  # termos demais
     ],
 )
