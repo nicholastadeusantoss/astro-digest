@@ -28,7 +28,7 @@ Decisões de projeto:
 Requer Python 3.10+.
 
 ```bash
-git clone https://github.com/SEU_USUARIO/astro-digest.git
+git clone https://github.com/nicholastadeusantoss/astro-digest.git
 cd astro-digest
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
