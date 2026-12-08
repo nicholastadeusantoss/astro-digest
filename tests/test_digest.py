@@ -45,7 +45,7 @@ def test_cli_digest_out_and_send(tmp_path, monkeypatch):
     monkeypatch.setenv("SMTP_USER", "eu@example.com")
     monkeypatch.setenv("SMTP_PASSWORD", "x")
     with mock.patch("smtplib.SMTP_SSL") as smtp:
-        assert main(["--db", db, "digest", "--out", str(out), "--send"]) == 0
+        assert main(["--db", db, "digest", "--all", "--out", str(out), "--send"]) == 0
     assert out.read_text().startswith("<!DOCTYPE html>")
     sent = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
     assert sent["To"] == "eu@example.com" and "Digest astro-ph" in sent["Subject"]

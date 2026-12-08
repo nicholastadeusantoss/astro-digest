@@ -60,11 +60,22 @@ def _authors(authors: list[str]) -> str:
 
 def render_html(items: list[dict], date: str) -> str:
     n_sum = sum(1 for i in items if i["summary"])
+    if items and "rank" in items[0]:
+        intro = (f"Os {len(items)} papers escolhidos hoje no astro-ph, com prioridade para ciência de dados "
+                 "(machine learning, estatística, métodos computacionais).")
+    else:
+        intro = f"{len(items)} papers no anúncio mais recente, {n_sum} com resumo em português."
     cards = []
     for i in items:
         title = escape(clean_latex(i["title"]))
         meta = f"{escape(i['arxiv_id'])} · {escape(i['primary_category'])} · {escape(_authors(i['authors']))}"
         badge = "novo" if i["announce_type"] == "new" else "cross-list"
+        if "rank" in i:
+            badge = f"#{i['rank']} · {badge}"
+            if i.get("score_ds", 0) >= 6:
+                badge += " · ciência de dados"
+        why = (f"<p style='background:#f6f8fc;padding:6px 8px;border-radius:4px;font-size:13px'>"
+               f"<b>Por que ler:</b> {escape(i['reason'])}</p>") if i.get("reason") else ""
         s = i["summary"]
         if s:
             r = s["summary"]
@@ -91,11 +102,12 @@ def render_html(items: list[dict], date: str) -> str:
             <span style="font-size:11px;background:#eef;padding:2px 6px;border-radius:4px">{badge}</span>
             <h3 style="margin:6px 0 2px;font-size:17px"><a href="{escape(i['link'])}" style="color:#1a3d7c">{title}</a></h3>
             <div style="font-size:12px;color:#777">{meta}</div>
+            {why}
             {body}
           </div>""")
     return f"""<!DOCTYPE html><html lang="pt-BR"><body style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:720px;margin:auto;padding:16px;line-height:1.45">
 <h1 style="font-size:22px;margin-bottom:2px">🔭 Digest astro-ph · {escape(date)}</h1>
-<p style="color:#555;margin-top:0">{len(items)} papers no anúncio mais recente, {n_sum} com resumo em português.
+<p style="color:#555;margin-top:0">{intro}
 Resumos gerados por IA a partir do título e do abstract; confira o paper antes de citar.</p>
 {''.join(cards)}
 <p style="font-size:11px;color:#999;border-top:1px solid #ddd;padding-top:10px">Dados do arXiv. Gerado por
@@ -107,6 +119,8 @@ def render_text(items: list[dict], date: str) -> str:
     lines = [f"Digest astro-ph · {date} · {len(items)} papers", ""]
     for i in items:
         lines.append(f"* {clean_latex(i['title'])}\n  {i['link']}")
+        if i.get("reason"):
+            lines.append(f"  Por que ler: {i['reason']}")
         if i["summary"]:
             r = i["summary"]["summary"]
             lines.append(f"  {r['titulo_pt']}\n  O que fez: {r['o_que_fez']}")

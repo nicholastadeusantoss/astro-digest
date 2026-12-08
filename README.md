@@ -94,13 +94,30 @@ Só são resumidos papers sem resumo (ou com versão nova no arXiv), então roda
 
 O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de Nova York)**, ou seja, cerca de **22h em Brasília**. Rodar depois disso, ou na manhã seguinte, pega o anúncio do dia. Sexta e sábado à noite não há anúncio.
 
+## Seleção dos 3 papers do dia (Fase 3)
+
+O astro-ph inteiro tem 150 a 250 papers por dia. O comando `select` escolhe os N mais relevantes (padrão 3, `TOP_N`), com prioridade para **ciência de dados aplicada à astrofísica**:
+
+1. **Palavras-chave** (`astro_digest/ranking.py`): pontua título e abstract por termos como *machine learning*, *simulation-based inference*, *normalizing flows*, *Gaussian process*, *MCMC*, *emulator*, *software*, e por listagem em categorias de métodos (`astro-ph.IM`, `cs.LG`, `stat.ML`, ...). É determinístico, não custa nada e serve de pré-filtro (até 200 candidatos) e de plano B.
+2. **Reordenação pelo Claude**: uma única chamada por dia recebe os candidatos (título e trecho do abstract) e devolve os melhores com nota de ciência de dados (0 a 10), nota de relevância geral (0 a 10) e uma frase de "por que ler". IDs inventados são descartados; se a chamada falhar, valem as palavras-chave.
+3. **Regra**: primeiro os papers com nota de dados >= 6; se houver menos de N, completa com os de maior relevância geral para a astrofísica.
+
+Só os escolhidos são resumidos, o que reduz o custo para uns centavos por mês com Haiku. Cada paper é escolhido uma vez só (tabela `selections`).
+
+```bash
+python -m astro_digest collect -c astro-ph       # todo o astro-ph (uma requisição)
+python -m astro_digest select                    # ou --no-llm para só palavras-chave
+python -m astro_digest summarize --selected
+python -m astro_digest digest --print            # o e-mail em texto; --send para enviar
+```
+
 ## Execução diária automática (GitHub Actions)
 
 O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diario.yml) roda de segunda a sexta às 03:00 UTC (meia-noite em Brasília), logo depois do anúncio do arXiv. Ele:
 
 1. restaura o banco SQLite do branch `data`, que guarda só os dados para não inchar o histórico do `main`;
 2. roda os testes e coleta os papers do dia;
-3. resume em PT-BR os pendentes (até 40 por execução);
+3. escolhe os 3 papers do dia (`select`) e resume só esses;
 4. publica a lista do dia no resumo da execução, na aba Actions;
 5. salva o banco atualizado de volta no branch `data`.
 
@@ -110,7 +127,8 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 |---|---|---|
 | Secret | `ANTHROPIC_API_KEY` | Resumos via API (modelo padrão no Actions: `claude-haiku-5-5`) |
 | Secret | `CLAUDE_CODE_OAUTH_TOKEN` | Alternativa: resumos com a assinatura (gere com `claude setup-token`); tem prioridade sobre a chave |
-| Variable | `ARXIV_CATEGORIES` | Opcional, padrão `astro-ph.CO` |
+| Variable | `ARXIV_CATEGORIES` | Opcional, padrão `astro-ph` (todas as subcategorias) |
+| Variable | `TOP_N` | Opcional, quantos papers por dia (padrão 3) |
 | Variable | `CLAUDE_MODEL` / `CLAUDE_CODE_MODEL` | Opcional, troca o modelo |
 
 Sem nenhum dos dois segredos, o workflow só coleta. Para rodar na hora, use Actions → Digest diário → Run workflow.
@@ -119,7 +137,7 @@ Para baixar o banco: `git fetch origin data && git show origin/data:astro_digest
 
 ## Digest por e-mail (7h)
 
-O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 10:00 UTC (07:00 em Brasília). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers do anúncio mais recente (primeiro os novos, depois os cross-lists), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
+O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 10:00 UTC (07:00 em Brasília). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers escolhidos no dia (com o motivo da escolha), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
 
 Secrets necessários (Settings → Secrets and variables → Actions):
 
@@ -158,6 +176,8 @@ python -m astro_digest digest --send                     # envia (usa SMTP_* do 
 
 `collection_runs`: `run_at`, `category`, `source`, `fetched`, `inserted`, `updated`.
 
+`selections`: `arxiv_id` (PK), `selected_on`, `rank`, `score_ds`, `score_geral`, `reason`, `method`.
+
 `summaries`: `arxiv_id` (PK), `paper_version`, `model`, `prompt_version`, `summary_json`, `fidelity_ok`, `warnings` (JSON), `input_tokens`, `output_tokens`, `cost_usd`, `created_at`.
 
 ```bash
@@ -181,8 +201,9 @@ astro_digest/
   parsers.py       # RSS diário e API Atom -> Paper
   arxiv_client.py  # HTTP com limite de taxa e novas tentativas
   storage.py       # SQLite com deduplicação
-  cli.py           # comandos collect, summarize, digest e show
+  cli.py           # comandos collect, select, summarize, digest e show
   digest.py        # digest em HTML/texto e envio por SMTP
+  ranking.py       # Fase 3: pontuação por palavras-chave + reordenação por LLM
   resumo/          # Fase 2: schema, prompt, provedores de LLM, validação e custo
 tests/
 ```
@@ -191,7 +212,7 @@ tests/
 
 1. ✅ Coletor diário
 2. ✅ Resumos em PT-BR via Claude com saída JSON (o que fez, como fez, por que importa), sem inventar resultados
-3. Filtro e ranking por palavras-chave, categorias e autores
+3. ✅ Seleção diária dos 3 papers mais relevantes, com prioridade para ciência de dados
 4. ✅ Execução diária automática (GitHub Actions)
 5. 🟡 Entrega: ✅ e-mail diário às 7h; próximos: GitHub Pages ou Telegram
 6. Extras: glossário, tags por tema, busca no histórico, painel de estatísticas do astro-ph

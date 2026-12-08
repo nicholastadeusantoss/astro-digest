@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from astro_digest.models import Paper
@@ -53,6 +53,17 @@ CREATE TABLE IF NOT EXISTS summaries (
     cost_usd       REAL NOT NULL,
     created_at     TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS selections (
+    arxiv_id    TEXT PRIMARY KEY REFERENCES papers(arxiv_id),
+    selected_on TEXT NOT NULL,             -- data (UTC) da seleção, AAAA-MM-DD
+    rank        INTEGER NOT NULL,          -- 1 = mais recomendado
+    score_ds    REAL NOT NULL,             -- nota de ciência de dados (0-10)
+    score_geral REAL NOT NULL,             -- relevância geral (0-10; 0 se escolhido sem LLM)
+    reason      TEXT NOT NULL,
+    method      TEXT NOT NULL              -- llm | keywords
+);
+CREATE INDEX IF NOT EXISTS idx_selections_day ON selections(selected_on);
 """
 
 
@@ -148,6 +159,41 @@ class PaperStore:
         d["summary"] = json.loads(d.pop("summary_json"))
         d["warnings"] = json.loads(d["warnings"])
         return d
+
+    def candidates(self, hours: int = 30) -> list[dict]:
+        """Papers vistos nas últimas `hours` horas que ainda não foram selecionados em nenhum dia."""
+        since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        rows = self.conn.execute(
+            """SELECT p.* FROM papers p LEFT JOIN selections s ON s.arxiv_id = p.arxiv_id
+               WHERE p.first_seen_at >= ? AND s.arxiv_id IS NULL""", (since,)
+        ).fetchall()
+        return [self._paper_row(r) for r in rows]
+
+    def save_selection(self, day: str, picks: list) -> None:
+        with self.conn:
+            for rank, p in enumerate(picks, start=1):
+                self.conn.execute(
+                    """INSERT OR REPLACE INTO selections (arxiv_id, selected_on, rank, score_ds, score_geral, reason, method)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (p.arxiv_id, day, rank, p.score_ds, p.score_geral, p.motivo, p.method),
+                )
+
+    def selection(self, day: str) -> list[dict]:
+        """Papers selecionados no dia, em ordem, com seleção e resumo."""
+        rows = self.conn.execute(
+            "SELECT p.*, s.rank, s.score_ds, s.score_geral, s.reason, s.method FROM selections s "
+            "JOIN papers p ON p.arxiv_id = s.arxiv_id WHERE s.selected_on = ? ORDER BY s.rank", (day,)
+        ).fetchall()
+        out = []
+        for r in rows:
+            d = self._paper_row(r)
+            d["summary"] = self.get_summary(d["arxiv_id"])
+            out.append(d)
+        return out
+
+    def latest_selection_day(self) -> str | None:
+        row = self.conn.execute("SELECT MAX(selected_on) FROM selections").fetchone()
+        return row[0] if row else None
 
     def total_cost(self) -> float:
         return self.conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM summaries").fetchone()[0]
