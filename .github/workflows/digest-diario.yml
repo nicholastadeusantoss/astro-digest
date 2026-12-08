@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: digest-diario
@@ -121,3 +123,38 @@ jobs:
           git diff --cached --quiet && { echo "Sem mudanças no banco."; exit 0; }
           git commit -qm "Dados de $(date -u +%F)"
           git push -q origin "HEAD:$DATA_BRANCH"
+
+  # Publica o site no GitHub Pages (Settings → Pages → Source: GitHub Actions).
+  site:
+    needs: digest
+    if: always() && needs.digest.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Baixar banco do branch de dados
+        run: |
+          mkdir -p data
+          git fetch --depth 1 origin "$DATA_BRANCH"
+          git show "origin/$DATA_BRANCH:astro_digest.db" > "$DB_PATH"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Gerar site
+        run: |
+          pip install -r requirements.txt
+          python -m astro_digest site --out site
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

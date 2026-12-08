@@ -163,6 +163,15 @@ def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def cmd_site(args: argparse.Namespace, settings: Settings) -> int:
+    from astro_digest.site import build_site
+
+    with PaperStore(args.db or settings.db_path) as store:
+        n = build_site(store, args.out)
+    log.info("Site gerado em %s/ (%d dias).", args.out, n)
+    return 0
+
+
 def cmd_show(args: argparse.Namespace, settings: Settings) -> int:
     with PaperStore(args.db or settings.db_path) as store:
         for p in store.latest(args.limit):
@@ -219,6 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--print", action="store_true", help="mostra a versão em texto no terminal")
     d.add_argument("--send", action="store_true", help="envia por e-mail (SMTP_USER, SMTP_PASSWORD, EMAIL_TO)")
     d.set_defaults(func=cmd_digest)
+
+    st = sub.add_parser("site", help="gera o site estático (GitHub Pages)")
+    st.add_argument("--out", default="site", help="pasta de saída (padrão: site)")
+    st.set_defaults(func=cmd_site)
 
     s = sub.add_parser("show", help="lista os papers mais recentes do banco")
     s.add_argument("-n", "--limit", type=int, default=10)

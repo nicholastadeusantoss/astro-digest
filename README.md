@@ -1,5 +1,7 @@
 # astro-digest 🔭
 
+🌐 [nicholastadeusantoss.github.io/astro-digest](https://nicholastadeusantoss.github.io/astro-digest/)
+
 Pipeline que acompanha diariamente os papers novos do **arXiv astro-ph** e (nas próximas fases) gera resumos em português com um LLM.
 
 > **Status:** Fase 1 (coletor) concluída e Fase 2 (resumos em PT-BR com Claude) integrada. Baixa os papers anunciados no dia, salva em SQLite sem duplicatas e gera resumos estruturados em JSON com checagem de fidelidade.
@@ -119,7 +121,8 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 2. roda os testes e coleta os papers do dia;
 3. escolhe os 3 papers do dia (`select`) e resume só esses;
 4. publica a lista do dia no resumo da execução, na aba Actions;
-5. salva o banco atualizado de volta no branch `data`.
+5. salva o banco atualizado de volta no branch `data`;
+6. gera e publica o site no GitHub Pages.
 
 **Configuração** (em Settings → Secrets and variables → Actions):
 
@@ -134,6 +137,14 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 Sem nenhum dos dois segredos, o workflow só coleta. Para rodar na hora, use Actions → Digest diário → Run workflow.
 
 Para baixar o banco: `git fetch origin data && git show origin/data:astro_digest.db > data/astro_digest.db`.
+
+## Site (GitHub Pages)
+
+🌐 **https://nicholastadeusantoss.github.io/astro-digest/**
+
+Depois da seleção diária, o job `site` do workflow gera um site estático (`python -m astro_digest site --out site`) e publica no GitHub Pages, sem servidor e sem custo: página com os papers do dia, uma página por dia, arquivo e "sobre". Tema claro/escuro automático.
+
+Para ativar uma vez: Settings → Pages → Source: **GitHub Actions**.
 
 ## Digest por e-mail (7h)
 
@@ -201,9 +212,10 @@ astro_digest/
   parsers.py       # RSS diário e API Atom -> Paper
   arxiv_client.py  # HTTP com limite de taxa e novas tentativas
   storage.py       # SQLite com deduplicação
-  cli.py           # comandos collect, select, summarize, digest e show
+  cli.py           # comandos collect, select, summarize, digest, site e show
   digest.py        # digest em HTML/texto e envio por SMTP
   ranking.py       # Fase 3: pontuação por palavras-chave + reordenação por LLM
+  site.py          # site estático para o GitHub Pages
   resumo/          # Fase 2: schema, prompt, provedores de LLM, validação e custo
 tests/
 ```
@@ -214,7 +226,7 @@ tests/
 2. ✅ Resumos em PT-BR via Claude com saída JSON (o que fez, como fez, por que importa), sem inventar resultados
 3. ✅ Seleção diária dos 3 papers mais relevantes, com prioridade para ciência de dados
 4. ✅ Execução diária automática (GitHub Actions)
-5. 🟡 Entrega: ✅ e-mail diário às 7h; próximos: GitHub Pages ou Telegram
+5. ✅ Entrega: e-mail diário às 7h e site no GitHub Pages
 6. Extras: glossário, tags por tema, busca no histórico, painel de estatísticas do astro-ph
 
 ## Créditos
