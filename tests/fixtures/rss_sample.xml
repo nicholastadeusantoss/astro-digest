@@ -1,0 +1,45 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rss xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0">
+  <channel>
+    <title>astro-ph.CO updates on arXiv.org</title>
+    <link>http://rss.arxiv.org/rss/astro-ph.CO</link>
+    <description>astro-ph.CO updates on the arXiv.org e-print archive.</description>
+    <item>
+      <title>A Toy Measurement of the Hubble Constant</title>
+      <link>https://arxiv.org/abs/2612.00001</link>
+      <description>arXiv:2612.00001v1 Announce Type: new 
+Abstract: We present a synthetic example abstract
+spanning two lines.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2612.00001v1</guid>
+      <category>astro-ph.CO</category>
+      <category>astro-ph.GA</category>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 -0500</pubDate>
+      <arxiv:announce_type>new</arxiv:announce_type>
+      <dc:rights>http://creativecommons.org/licenses/by/4.0/</dc:rights>
+      <dc:creator>Ana Silva, Bruno Souza, Carla Lima</dc:creator>
+    </item>
+    <item>
+      <title>Cross-listed Galaxy Paper</title>
+      <link>https://arxiv.org/abs/2612.00002</link>
+      <description>arXiv:2612.00002v1 Announce Type: cross 
+Abstract: Another synthetic abstract.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2612.00002v1</guid>
+      <category>astro-ph.GA</category>
+      <category>astro-ph.CO</category>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 -0500</pubDate>
+      <arxiv:announce_type>cross</arxiv:announce_type>
+      <dc:creator>Diego Rocha</dc:creator>
+    </item>
+    <item>
+      <title>Revised Old Paper</title>
+      <link>https://arxiv.org/abs/2611.09999</link>
+      <description>arXiv:2611.09999v3 Announce Type: replace 
+Abstract: Replaced version abstract.</description>
+      <guid isPermaLink="false">oai:arXiv.org:2611.09999v3</guid>
+      <category>astro-ph.CO</category>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 -0500</pubDate>
+      <arxiv:announce_type>replace</arxiv:announce_type>
+      <dc:creator>Eva Martins and Fábio Costa</dc:creator>
+    </item>
+  </channel>
+</rss>

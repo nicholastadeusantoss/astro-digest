@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="html">ArXiv Query: search_query=cat:astro-ph.CO</title>
+  <opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">1</opensearch:totalResults>
+  <entry>
+    <id>http://arxiv.org/abs/2612.00001v2</id>
+    <updated>2026-12-07T18:00:00Z</updated>
+    <published>2026-12-06T12:00:00Z</published>
+    <title>A Toy Measurement of the
+  Hubble Constant</title>
+    <summary>  We present a synthetic example abstract.
+</summary>
+    <author><name>Ana Silva</name></author>
+    <author><name>Bruno Souza</name></author>
+    <link href="http://arxiv.org/abs/2612.00001v2" rel="alternate" type="text/html"/>
+    <link title="pdf" href="http://arxiv.org/pdf/2612.00001v2" rel="related" type="application/pdf"/>
+    <arxiv:primary_category xmlns:arxiv="http://arxiv.org/schemas/atom" term="astro-ph.CO" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="astro-ph.CO" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="astro-ph.GA" scheme="http://arxiv.org/schemas/atom"/>
+  </entry>
+</feed>
