@@ -54,11 +54,36 @@ def test_html_to_text_keeps_sections_math_captions_and_drops_refs():
     assert "References" not in t and "Smith J." not in t and "var x" not in t and "Menu" not in t
 
 
-def test_fetch_fulltext_falls_back_to_none_on_error():
+def test_fetch_fulltext_html_then_pdf_then_none(monkeypatch):
+    class HtmlOk:
+        def _get(self, url):
+            return HTML.encode()
+    texto, origem = fetch_fulltext(HtmlOk(), "2612.00001", 1)
+    assert origem == "html" and "Data and methods" in texto
+
+    calls = []
+
+    class HtmlFailsPdfOk:
+        def _get(self, url):
+            calls.append(url)
+            if "/html/" in url:
+                raise RuntimeError("404")
+            return b"%PDF-fake"
+    import astro_digest.fulltext as ft
+    monkeypatch.setattr(ft, "pdf_to_text", lambda data: "texto do pdf " * 300)
+    texto, origem = fetch_fulltext(HtmlFailsPdfOk(), "2612.00001", 2)
+    assert origem == "pdf" and calls == ["https://arxiv.org/html/2612.00001v2", "https://arxiv.org/pdf/2612.00001v2"]
+
     class Boom:
         def _get(self, url):
             raise RuntimeError("404")
-    assert fetch_fulltext(Boom(), "2612.00001", 1) is None
+    assert fetch_fulltext(Boom(), "2612.00001", 1) == (None, "")
+
+
+def test_long_lists_are_trimmed_not_rejected():
+    muitos = [{"termo": f"term {i}", "explicacao": "x"} for i in range(12)]
+    r = analisar_paper(TITULO, "abs", FakeProvider(json.dumps(analise(termos_tecnicos=muitos))), fulltext=html_to_text(HTML))
+    assert len(r.analise.termos_tecnicos) == 6 and r.tentativas == 1
 
 
 def test_trecho_tolerates_spacing_quotes_and_ellipsis():
@@ -111,7 +136,8 @@ def test_cli_analyze_offline_then_email_and_site(tmp_path):
     with PaperStore(db) as store:
         a = store.get_analysis("2612.00001")
         assert a["source"] == "abstract" and a["analysis"]["tldr"].startswith("Exemplo")
-        assert store.pending_analyses(["2612.00001"]) == []
+        # análise feita só com abstract fica pendente para tentar o texto completo de novo
+        assert len(store.pending_analyses(["2612.00001"])) == 1
     out = tmp_path / "d.html"
     assert main(["--db", db, "digest", "--out", str(out)]) == 0
     assert "TL;DR" in out.read_text() and "Análise completa no site" in out.read_text()

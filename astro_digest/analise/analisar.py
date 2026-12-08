@@ -15,6 +15,22 @@ from .schema import AnalisePaper, json_schema
 from .validacao import RelatorioEvidencias, checar_evidencias
 
 
+# Limites "macios": listas longas demais são cortadas (o modelo costuma exagerar em termos),
+# em vez de jogar fora uma análise boa. Strings têm folga no schema.
+_MAX_LISTAS = {"resultados": 5, "limitacoes_dos_autores": 5, "observacoes_criticas": 4, "termos_tecnicos": 6}
+
+
+def sanear(dados: dict) -> dict:
+    if isinstance(dados, dict):
+        for campo, n in _MAX_LISTAS.items():
+            if isinstance(dados.get(campo), list):
+                dados[campo] = dados[campo][:n]
+        rep = dados.get("reprodutibilidade")
+        if isinstance(rep, dict) and isinstance(rep.get("links"), list):
+            rep["links"] = rep["links"][:5]
+    return dados
+
+
 @dataclass
 class ResultadoAnalise:
     analise: AnalisePaper
@@ -55,7 +71,7 @@ def analisar_paper(titulo: str, abstract: str, provider, fulltext: str | None = 
         except KeyError:
             pass
         try:
-            analise = AnalisePaper.model_validate(json.loads(resp.texto_json))
+            analise = AnalisePaper.model_validate(sanear(json.loads(resp.texto_json)))
         except (json.JSONDecodeError, ValidationError) as e:
             erros.append(str(e))
             continue
