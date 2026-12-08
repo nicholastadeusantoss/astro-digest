@@ -228,6 +228,10 @@ class PaperStore:
                     (p.arxiv_id, day, rank, p.score_ds, p.score_geral, p.motivo, p.method),
                 )
 
+    def clear_selection(self, day: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM selections WHERE selected_on = ?", (day,))
+
     def selection(self, day: str) -> list[dict]:
         """Papers selecionados no dia, em ordem, com seleção e resumo."""
         rows = self.conn.execute(

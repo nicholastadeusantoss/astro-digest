@@ -144,3 +144,9 @@ def test_cli_analyze_offline_then_email_and_site(tmp_path):
     site = tmp_path / "site"
     assert main(["--db", db, "site", "--out", str(site)]) == 0
     assert "Limitações declaradas pelos autores" in (site / "index.html").read_text()
+
+
+def test_surrogates_are_removed():
+    t = html_to_text("<p>" + "a" * 10 + "\ud835 ok</p>")
+    t.encode("utf-8")  # não pode levantar
+    assert "ok" in t

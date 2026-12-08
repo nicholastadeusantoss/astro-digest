@@ -19,6 +19,12 @@ import io
 import logging
 
 log = logging.getLogger(__name__)
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # avisos de fontes do pypdf poluem o log
+
+
+def _sem_surrogates(text: str) -> str:
+    """Remove caracteres inválidos em UTF-8 (surrogates soltos que alguns PDFs/HTMLs geram)."""
+    return re.sub(r"[\ud800-\udfff]", "", text)
 
 HTML_URL = "https://arxiv.org/html/{arxiv_id}v{version}"
 PDF_URL = "https://arxiv.org/pdf/{arxiv_id}v{version}"
@@ -90,7 +96,7 @@ class _Extractor(HTMLParser):
 def html_to_text(html: str, max_chars: int = MAX_CHARS) -> str:
     parser = _Extractor()
     parser.feed(html)
-    text = "".join(parser.out)
+    text = _sem_surrogates("".join(parser.out))
     text = re.sub(r"[ \t ]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -110,7 +116,7 @@ def pdf_to_text(data: bytes, max_chars: int = MAX_CHARS) -> str:
             pages.append(page.extract_text() or "")
         except Exception:  # página com fonte/codificação problemática
             continue
-    text = "\n".join(pages)
+    text = _sem_surrogates("\n".join(pages))
     # corta a partir do último cabeçalho "References"/"Bibliography" na metade final do texto
     matches = [m.start() for m in re.finditer(r"\n\s*(References|REFERENCES|Bibliography)\s*\n", text)]
     if matches and matches[-1] > len(text) * 0.5:
