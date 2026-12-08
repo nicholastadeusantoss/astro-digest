@@ -64,7 +64,13 @@ def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
     from astro_digest.resumo.providers import ErroProvider
 
     with PaperStore(args.db or settings.db_path) as store:
-        papers = store.pending_summaries(limit=args.limit, ids=args.ids)
+        ids = args.ids
+        if args.selected:
+            ids = [p["arxiv_id"] for p in store.selection(_today())]
+            if not ids:
+                log.info("Nenhum paper selecionado hoje. Rode `select` antes.")
+                return 0
+        papers = store.pending_summaries(limit=args.limit, ids=ids)
         if not papers:
             log.info("Nenhum paper pendente de resumo. Rode `collect` antes.")
             return 0
@@ -107,6 +113,32 @@ def cmd_summarize(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if failed == 0 else 1
 
 
+def _today() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def cmd_select(args: argparse.Namespace, settings: Settings) -> int:
+    import os
+
+    from astro_digest.ranking import choose
+
+    top = args.top or int(os.getenv("TOP_N", "3"))
+    with PaperStore(args.db or settings.db_path) as store:
+        papers = store.candidates(hours=args.hours)
+        if not papers:
+            log.info("Nenhum candidato novo nas últimas %dh.", args.hours)
+            return 0
+        provider = None if args.no_llm else _make_provider(args.offline, args.provider)
+        picks = choose(papers, provider=provider, top=top, log=log)
+        store.save_selection(_today(), picks)
+    log.info("%d candidatos, %d selecionados:", len(papers), len(picks))
+    for i, p in enumerate(picks, 1):
+        print(f"{i}. {p.arxiv_id}  dados={p.score_ds:g} geral={p.score_geral:g} [{p.method}]  {p.motivo}")
+    return 0
+
+
 def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import datetime
     from pathlib import Path
@@ -114,12 +146,14 @@ def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     from astro_digest.digest import recent_items, render_html, render_text, send_email
 
     with PaperStore(args.db or settings.db_path) as store:
-        items = recent_items(store, hours=args.hours)
+        items = recent_items(store, hours=args.hours) if args.all else store.selection(_today())
     if not items:
-        log.info("Nenhum paper novo nas últimas %dh (fim de semana ou feriado). Nada a enviar.", args.hours)
+        log.info("Nada para enviar hoje (sem seleção do dia: fim de semana, feriado ou coleta falhou).")
         return 0
     date = datetime.now().strftime("%d/%m/%Y")
     html, text = render_html(items, date), render_text(items, date)
+    if args.print:
+        print(text)
     if args.out:
         Path(args.out).write_text(html, encoding="utf-8")
         log.info("Digest salvo em %s (%d papers).", args.out, len(items))
@@ -163,15 +197,26 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("summarize", help="resume em PT-BR os papers ainda sem resumo (Claude)")
     r.add_argument("-n", "--limit", type=int, default=10, help="máximo de papers nesta execução (controla custo)")
     r.add_argument("--ids", nargs="+", help="resumir só estes IDs do arXiv")
+    r.add_argument("--selected", action="store_true", help="resumir só os papers selecionados hoje (`select`)")
     r.add_argument("--estimate", action="store_true", help="só estima tokens e custo, sem chamar a API")
     r.add_argument("--offline", action="store_true", help="usa resposta fixa (sem API, sem custo) para testar o fluxo")
     r.add_argument("--provider", choices=["api", "claude-code"],
                    help="api = chave da Anthropic; claude-code = sua assinatura via `claude -p` (padrão: LLM_PROVIDER, ou claude-code)")
     r.set_defaults(func=cmd_summarize)
 
+    sel = sub.add_parser("select", help="escolhe os N papers do dia (prioriza ciência de dados)")
+    sel.add_argument("--top", type=int, help="quantos papers (padrão TOP_N ou 3)")
+    sel.add_argument("--hours", type=int, default=30, help="janela de papers coletados (padrão 30h)")
+    sel.add_argument("--no-llm", action="store_true", help="só palavras-chave, sem chamar o LLM")
+    sel.add_argument("--offline", action="store_true", help="LLM falso (testes)")
+    sel.add_argument("--provider", choices=["api", "claude-code"])
+    sel.set_defaults(func=cmd_select)
+
     d = sub.add_parser("digest", help="gera o digest dos papers mais recentes (HTML) e opcionalmente envia por e-mail")
-    d.add_argument("--hours", type=int, default=30, help="janela de papers coletados (padrão 30h)")
+    d.add_argument("--all", action="store_true", help="todos os papers recentes em vez da seleção do dia")
+    d.add_argument("--hours", type=int, default=30, help="janela de papers coletados com --all (padrão 30h)")
     d.add_argument("--out", help="salva o HTML neste arquivo")
+    d.add_argument("--print", action="store_true", help="mostra a versão em texto no terminal")
     d.add_argument("--send", action="store_true", help="envia por e-mail (SMTP_USER, SMTP_PASSWORD, EMAIL_TO)")
     d.set_defaults(func=cmd_digest)
 
