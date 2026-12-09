@@ -2,9 +2,10 @@ name: Digest por e-mail
 
 on:
   schedule:
-    # 10:00 UTC = 07:00 em Brasília (sem horário de verão), segunda a sexta,
-    # depois da coleta/resumo da meia-noite. O GitHub pode atrasar alguns minutos.
-    - cron: "0 10 * * 1-5"
+    # 09:43 UTC = 06:43 em Brasília (sem horário de verão), segunda a sexta,
+    # depois da coleta/resumo da madrugada. Agendado um pouco antes das 7h e fora
+    # do minuto 0 porque o GitHub costuma atrasar disparos agendados.
+    - cron: "43 9 * * 1-5"
   workflow_dispatch:
 
 permissions:
