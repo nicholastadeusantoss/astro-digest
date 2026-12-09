@@ -98,6 +98,19 @@ jobs:
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
         run: python -m astro_digest analyze
 
+      # Versão em inglês para o site (o e-mail segue em português). --all traduz também dias
+      # anteriores que ainda não têm versão em inglês; o que já está traduzido não é refeito.
+      - name: Traduzir análises para o inglês
+        if: steps.provider.outputs.name != 'none'
+        continue-on-error: true
+        env:
+          LLM_PROVIDER: ${{ steps.provider.outputs.name }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_MODEL: ${{ vars.CLAUDE_CODE_MODEL || 'haiku' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
+        run: python -m astro_digest translate --all
+
       - name: Resumo da execução
         if: always()
         run: |

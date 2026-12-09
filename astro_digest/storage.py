@@ -81,6 +81,23 @@ CREATE TABLE IF NOT EXISTS analyses (
     cost_usd       REAL NOT NULL,
     created_at     TEXT NOT NULL
 );
+
+-- Versões traduzidas da análise (hoje só "en"), para o site bilíngue.
+CREATE TABLE IF NOT EXISTS translations (
+    arxiv_id       TEXT NOT NULL REFERENCES papers(arxiv_id),
+    lang           TEXT NOT NULL,
+    source_key     TEXT NOT NULL,          -- hash da análise + motivo traduzidos (muda => refaz)
+    model          TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    analysis_json  TEXT NOT NULL,          -- AnalisePaper com os textos no idioma `lang`
+    reason         TEXT NOT NULL,          -- motivo da seleção traduzido
+    warnings       TEXT NOT NULL,          -- JSON (lista)
+    input_tokens   INTEGER NOT NULL,
+    output_tokens  INTEGER NOT NULL,
+    cost_usd       REAL NOT NULL,
+    created_at     TEXT NOT NULL,
+    PRIMARY KEY (arxiv_id, lang)
+);
 """
 
 
@@ -200,6 +217,34 @@ class PaperStore:
         d["warnings"] = json.loads(d["warnings"])
         return d
 
+    def save_translation(self, arxiv_id: str, lang: str, source_key: str, r) -> None:
+        """Grava a tradução. `r` é ResultadoTraducao."""
+        from astro_digest.analise.traducao import PROMPT_VERSION
+
+        with self.conn:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO translations (arxiv_id, lang, source_key, model, prompt_version,
+                       analysis_json, reason, warnings, input_tokens, output_tokens, cost_usd, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (arxiv_id, lang, source_key, r.modelo, PROMPT_VERSION, json.dumps(r.analise_en, ensure_ascii=False),
+                 r.motivo_en, json.dumps(r.avisos, ensure_ascii=False), r.uso.input_tokens, r.uso.output_tokens,
+                 round(r.custo_usd, 6), _now()),
+            )
+
+    def get_translation(self, arxiv_id: str, lang: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM translations WHERE arxiv_id = ? AND lang = ?",
+                                (arxiv_id, lang)).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        d["analysis"] = json.loads(d.pop("analysis_json"))
+        d["warnings"] = json.loads(d["warnings"])
+        return d
+
+    def selection_days(self) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT selected_on FROM selections ORDER BY selected_on DESC").fetchall()]
+
     def pending_analyses(self, ids: list[str]) -> list[dict]:
         if not ids:
             return []
@@ -243,6 +288,7 @@ class PaperStore:
             d = self._paper_row(r)
             d["summary"] = self.get_summary(d["arxiv_id"])
             d["analysis"] = self.get_analysis(d["arxiv_id"])
+            d["translation_en"] = self.get_translation(d["arxiv_id"], "en")
             out.append(d)
         return out
 
@@ -253,6 +299,7 @@ class PaperStore:
     def total_cost(self) -> float:
         return self.conn.execute(
             "SELECT (SELECT COALESCE(SUM(cost_usd), 0) FROM summaries) + (SELECT COALESCE(SUM(cost_usd), 0) FROM analyses)"
+            " + (SELECT COALESCE(SUM(cost_usd), 0) FROM translations)"
         ).fetchone()[0]
 
     @staticmethod
