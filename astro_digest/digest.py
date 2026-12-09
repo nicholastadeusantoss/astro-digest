@@ -27,6 +27,59 @@ TIPO_LABEL = {
     "instrumentacao_metodos": "Instrumentação/métodos", "revisao": "Revisão", "outro": "Outro",
 }
 
+# Rótulos fixos do cartão de cada paper, por idioma (o e-mail usa "pt"; o site gera "pt" e "en").
+LABELS = {
+    "pt": {
+        "tipo": TIPO_LABEL, "ds_chip": "ciência de dados", "new": "novo", "cross": "cross-list",
+        "and_more": "e mais {n}", "why": "Por que ler:", "problem": "Problema", "results": "Resultados-chave",
+        "for_ds": "Para ciência de dados", "method": "Método", "data": "Dados", "techniques": "Técnicas",
+        "metrics": "Métricas", "limits": "Limitações declaradas pelos autores", "none_limits": "Não mencionadas.",
+        "critical": "Observações críticas (inferência do modelo, com evidência)",
+        "repro": "Reprodutibilidade", "code": "Código:", "data_av": "Dados:", "terms": "Termos técnicos",
+        "read_full": "Lido: texto completo", "read_abs": "Lido: só o abstract",
+        "evidence": "Evidências conferidas", "uncertainty": "Incerteza {x}",
+        "levels": {"baixa": "baixa", "media": "média", "média": "média", "alta": "alta"},
+        "check": "⚠ Checagem automática:", "no_summary": "Resumo ainda não gerado.",
+        "how": "Como", "why_matters": "Por que importa", "fallback": "",
+    },
+    "en": {
+        "tipo": {"observacional": "Observational", "teorico": "Theoretical", "simulacao": "Simulation",
+                 "instrumentacao_metodos": "Instrumentation/methods", "revisao": "Review", "outro": "Other"},
+        "ds_chip": "data science", "new": "new", "cross": "cross-list",
+        "and_more": "and {n} more", "why": "Why read it:", "problem": "Problem", "results": "Key results",
+        "for_ds": "For data science", "method": "Method", "data": "Data", "techniques": "Techniques",
+        "metrics": "Metrics", "limits": "Limitations stated by the authors", "none_limits": "Not mentioned.",
+        "critical": "Critical notes (model's inference, with evidence)",
+        "repro": "Reproducibility", "code": "Code:", "data_av": "Data:", "terms": "Technical terms",
+        "read_full": "Read: full text", "read_abs": "Read: abstract only",
+        "evidence": "Evidence checked", "uncertainty": "Uncertainty: {x}",
+        "levels": {"baixa": "low", "media": "medium", "média": "medium", "alta": "high"},
+        "check": "⚠ Automatic check:", "no_summary": "Summary not generated yet.",
+        "how": "How", "why_matters": "Why it matters",
+        "fallback": "English version not available yet for this paper; showing the original Portuguese text.",
+    },
+}
+
+_WARN_EN = [
+    (re.compile(r"^Trecho citado não encontrado no texto \((.*?)\): (.*)$", re.S), r"Quoted passage not found in the text (\1): \2"),
+    (re.compile(r"^Números que não aparecem no texto: (.*)$", re.S), r"Numbers that do not appear in the text: \1"),
+    (re.compile(r"^Link que não aparece no texto: (.*)$", re.S), r"Link that does not appear in the text: \1"),
+]
+
+
+def _warnings(ws: list[str], lang: str) -> list[str]:
+    """Avisos das checagens são gravados em PT; no site em inglês, os padrões conhecidos são traduzidos."""
+    if lang != "en":
+        return ws
+    out = []
+    for w in ws:
+        for rx, rep in _WARN_EN:
+            if rx.match(w):
+                w = rx.sub(rep, w)
+                break
+        out.append(w)
+    return out
+
 
 def clean_latex(text: str) -> str:
     """'$w_0w_a$CDM' -> 'w0waCDM', '3$\\times$2' -> '3×2'. Melhor esforço, só para leitura."""
@@ -58,10 +111,10 @@ def recent_items(store: PaperStore, hours: int = 30) -> list[dict]:
 SITE_URL = os.getenv("SITE_URL", "https://nicholastadeusantoss.github.io/astro-digest")
 
 
-def _authors_full(authors: list[str]) -> str:
+def _authors_full(authors: list[str], lang: str = "pt") -> str:
     if len(authors) <= 7:
         return ", ".join(authors)
-    return ", ".join(authors[:6]) + f" e mais {len(authors) - 6}"
+    return ", ".join(authors[:6]) + " " + LABELS[lang]["and_more"].format(n=len(authors) - 6)
 
 
 def _ev(ev: dict) -> str:
@@ -78,96 +131,116 @@ def _section(title: str, inner: str, collapsible: bool, open_: bool = False) -> 
     return f"<div class='sec'><div class='label'>{escape(title)}</div>{inner}</div>"
 
 
-def _chips(i: dict) -> str:
+def _chips(i: dict, L: dict) -> str:
     chips = []
     if "rank" in i:
         chips.append(f"<span class='rank'>{int(i['rank'])}</span>")
     if i.get("score_ds", 0) >= 6:
-        chips.append("<span class='chip chip-ds'>ciência de dados</span>")
-    chips.append(f"<span class='chip'>{'novo' if i['announce_type'] == 'new' else 'cross-list'}</span>")
+        chips.append(f"<span class='chip chip-ds'>{L['ds_chip']}</span>")
+    chips.append(f"<span class='chip'>{L['new'] if i['announce_type'] == 'new' else L['cross']}</span>")
     chips.append(f"<span class='chip'>{escape(i['primary_category'])}</span>")
     return f"<div class='chips'>{''.join(chips)}</div>"
 
 
-def _analysis_body(i: dict, collapsible: bool) -> str:
+def _analysis_body(i: dict, collapsible: bool, L: dict, lang: str) -> str:
     a = i["analysis"]
     r = a["analysis"]
     m = r["metodo"]
     rep = r["reprodutibilidade"]
 
     res = "".join(f"<li>{escape(x['afirmacao'])}{_ev(x['evidencia'])}</li>" for x in r["resultados"])
-    metodo = (f"<dl class='grid'><dt>Dados</dt><dd>{escape(m['dados'])}</dd>"
-              f"<dt>Técnicas</dt><dd>{escape(m['tecnicas'])}</dd>"
-              f"<dt>Métricas</dt><dd>{escape(m['metricas_e_comparacoes'])}</dd></dl>")
-    lim = "".join(f"<li>{escape(x)}</li>" for x in r["limitacoes_dos_autores"]) or "<li>Não mencionadas.</li>"
+    metodo = (f"<dl class='grid'><dt>{L['data']}</dt><dd>{escape(m['dados'])}</dd>"
+              f"<dt>{L['techniques']}</dt><dd>{escape(m['tecnicas'])}</dd>"
+              f"<dt>{L['metrics']}</dt><dd>{escape(m['metricas_e_comparacoes'])}</dd></dl>")
+    lim = "".join(f"<li>{escape(x)}</li>" for x in r["limitacoes_dos_autores"]) or f"<li>{L['none_limits']}</li>"
     obs = "".join(f"<li>{escape(x['ponto'])}{_ev(x['evidencia'])}</li>" for x in r["observacoes_criticas"])
     links = " ".join(f"<a href='{escape(u)}'>{escape(u)}</a>" for u in rep["links"])
-    repro = (f"<p><b>Código:</b> {escape(rep['codigo'])}<br><b>Dados:</b> {escape(rep['dados'])}"
+    repro = (f"<p><b>{L['code']}</b> {escape(rep['codigo'])}<br><b>{L['data_av']}</b> {escape(rep['dados'])}"
              f"{'<br>' + links if links else ''}</p>")
     termos = "".join(f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>" for t in r["termos_tecnicos"])
 
-    fonte = "texto completo" if a["source"] == "fulltext" else "só o abstract"
+    fonte = L["read_full"] if a["source"] == "fulltext" else L["read_abs"]
     ok = a["evidence_total"] and a["evidence_found"] == a["evidence_total"]
-    meta = (f"<div class='meta'><span>Lido: {fonte}</span>"
-            f"<span class='{'good' if ok else 'warn'}'>Evidências conferidas: {a['evidence_found']}/{a['evidence_total']}</span>"
-            f"<span>{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
-            f"<span>Incerteza {escape(r['incerteza']['nivel'])}</span></div>"
+    nivel = L["levels"].get(r["incerteza"]["nivel"], r["incerteza"]["nivel"])
+    meta = (f"<div class='meta'><span>{fonte}</span>"
+            f"<span class='{'good' if ok else 'warn'}'>{L['evidence']}: {a['evidence_found']}/{a['evidence_total']}</span>"
+            f"<span>{escape(L['tipo'].get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
+            f"<span>{escape(L['uncertainty'].format(x=nivel))}</span></div>"
             f"<p class='small'>{escape(r['incerteza']['motivos'])}</p>")
-    avisos = (f"<p class='alert'>⚠ Checagem automática: {escape('; '.join(a['warnings']))}</p>"
-              if a["warnings"] else "")
+    ws = _warnings(a["warnings"], lang) + list(i.get("extra_warnings", []))
+    avisos = f"<p class='alert'>{L['check']} {escape('; '.join(ws))}</p>" if ws else ""
     return (
         f"<p class='tldr'>{escape(r['tldr'])}</p>"
-        + _section("Problema", f"<p>{escape(r['problema'])}</p>", False)
-        + _section("Resultados-chave", f"<ol class='list'>{res}</ol>", False)
-        + _section("Para ciência de dados", f"<p class='ds'>{escape(r['relevancia_ciencia_de_dados'])}</p>", False)
-        + _section("Método", metodo, collapsible)
-        + _section("Limitações declaradas pelos autores", f"<ul class='list'>{lim}</ul>", collapsible)
-        + _section("Observações críticas (inferência do modelo, com evidência)",
-                   f"<ul class='list'>{obs}</ul>" if obs else "", collapsible)
-        + _section("Reprodutibilidade", repro, collapsible)
-        + _section("Termos técnicos", f"<ul class='list small'>{termos}</ul>" if termos else "", collapsible)
+        + _section(L["problem"], f"<p>{escape(r['problema'])}</p>", False)
+        + _section(L["results"], f"<ol class='list'>{res}</ol>", False)
+        + _section(L["for_ds"], f"<p class='ds'>{escape(r['relevancia_ciencia_de_dados'])}</p>", False)
+        + _section(L["method"], metodo, collapsible)
+        + _section(L["limits"], f"<ul class='list'>{lim}</ul>", collapsible)
+        + _section(L["critical"], f"<ul class='list'>{obs}</ul>" if obs else "", collapsible)
+        + _section(L["repro"], repro, collapsible)
+        + _section(L["terms"], f"<ul class='list small'>{termos}</ul>" if termos else "", collapsible)
         + meta + avisos
     )
 
 
-def _summary_body(s: dict) -> str:
+def _summary_body(s: dict, L: dict, lang: str) -> str:
     r = s["summary"]
     termos = "".join(f"<li><b>{escape(t['termo'])}</b>: {escape(t['explicacao'])}</li>"
                      for t in r.get("termos_tecnicos", []))
-    avisos = (f"<p class='alert'>⚠ Checagem automática: {escape('; '.join(s['warnings']))}</p>"
-              if s["warnings"] else "")
+    ws = _warnings(s["warnings"], lang)
+    avisos = f"<p class='alert'>{L['check']} {escape('; '.join(ws))}</p>" if ws else ""
+    nivel = L["levels"].get(r["incerteza"]["nivel"], r["incerteza"]["nivel"])
     return (
         f"<p class='tldr'>{escape(r['o_que_fez'])}</p>"
-        + _section("Como", f"<p>{escape(r['como_fez'])}</p>", False)
-        + _section("Por que importa", f"<p>{escape(r['por_que_importa'])}</p>", False)
-        + _section("Termos técnicos", f"<ul class='list small'>{termos}</ul>" if termos else "", False)
-        + f"<div class='meta'><span>{escape(TIPO_LABEL.get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
-        f"<span>Incerteza {escape(r['incerteza']['nivel'])}</span></div>{avisos}"
+        + _section(L["how"], f"<p>{escape(r['como_fez'])}</p>", False)
+        + _section(L["why_matters"], f"<p>{escape(r['por_que_importa'])}</p>", False)
+        + _section(L["terms"], f"<ul class='list small'>{termos}</ul>" if termos else "", False)
+        + f"<div class='meta'><span>{escape(L['tipo'].get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
+        f"<span>{escape(L['uncertainty'].format(x=nivel))}</span></div>{avisos}"
     )
 
 
-def render_card(i: dict, collapsible: bool = False) -> str:
-    """Bloco HTML (com classes) de um paper. `collapsible=True` (site) recolhe as seções longas."""
+def localize(i: dict, lang: str) -> dict:
+    """Item pronto para o idioma pedido. Em "en", usa a tradução gravada; sem tradução, cai no
+    original em português com um aviso (`fallback`)."""
+    if lang == "pt":
+        return i
+    t = i.get("translation_en")
+    if not (t and i.get("analysis")):
+        return {**i, "fallback": True}
+    analysis = {**i["analysis"], "analysis": t["analysis"]}
+    return {**i, "analysis": analysis, "reason": t["reason"] or i.get("reason"),
+            "extra_warnings": t["warnings"], "summary": None}
+
+
+def render_card(i: dict, collapsible: bool = False, lang: str = "pt") -> str:
+    """Bloco HTML (com classes) de um paper. `collapsible=True` (site) recolhe as seções longas.
+    `lang="en"` espera um item já passado por `localize`."""
+    L = LABELS[lang]
+    body_lang = "pt" if i.get("fallback") else lang
     title = escape(clean_latex(i["title"]))
     titulo_pt = ""
     if i.get("analysis"):
         titulo_pt = i["analysis"]["analysis"]["titulo_pt"]
-        body = _analysis_body(i, collapsible)
+        body = _analysis_body(i, collapsible, LABELS[body_lang], body_lang)
     elif i.get("summary"):
         titulo_pt = i["summary"]["summary"]["titulo_pt"]
-        body = _summary_body(i["summary"])
+        body = _summary_body(i["summary"], LABELS[body_lang], body_lang)
     else:
-        body = "<p class='small'><i>Resumo ainda não gerado.</i></p>"
-    why = f"<div class='why'><b>Por que ler:</b> {escape(i['reason'])}</div>" if i.get("reason") else ""
+        body = f"<p class='small'><i>{L['no_summary']}</i></p>"
+    note = f"<p class='alert' lang='en'>{L['fallback']}</p>" if i.get("fallback") and L["fallback"] else ""
+    why = f"<div class='why'><b>{L['why']}</b> {escape(i['reason'])}</div>" if i.get("reason") else ""
+    if i.get("fallback") and body_lang != lang:
+        body = f"<div lang='pt-BR'>{body}</div>"
     aid = escape(i["arxiv_id"])
     links = (f"<div class='links'><a href='{escape(i['link'])}'>arXiv</a>"
              f"<a href='https://arxiv.org/pdf/{aid}'>PDF</a><a href='https://arxiv.org/html/{aid}'>HTML</a></div>")
     return (
-        f"<article class='card' id='{aid}'>{_chips(i)}"
+        f"<article class='card' id='{aid}'>{_chips(i, L)}"
         f"<h2 class='title'><a href='{escape(i['link'])}'>{title}</a></h2>"
         + (f"<p class='title-pt'>{escape(titulo_pt)}</p>" if titulo_pt else "")
-        + f"<p class='authors'>{escape(_authors_full(i['authors']))} · {aid}</p>"
-        f"{why}{body}{links}</article>"
+        + f"<p class='authors'>{escape(_authors_full(i['authors'], lang))} · {aid}</p>"
+        f"{note}{why}{body}{links}</article>"
     )
 
 

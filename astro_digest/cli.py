@@ -184,6 +184,46 @@ def cmd_analyze(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if failed == 0 else 1
 
 
+def cmd_translate(args: argparse.Namespace, settings: Settings) -> int:
+    """Versão em inglês das análises já feitas (seleção de hoje, ou de todos os dias com --all)."""
+    from astro_digest.analise.traducao import chave_origem, exemplo_offline_json, traduzir_analise
+    from astro_digest.resumo import FakeProvider, ResumoInvalido
+    from astro_digest.resumo.providers import ErroProvider
+
+    with PaperStore(args.db or settings.db_path) as store:
+        days = store.selection_days() if args.all else [_today()]
+        pending = []
+        for day in days:
+            for p in store.selection(day):
+                if not p["analysis"]:
+                    continue
+                key = chave_origem(p["analysis"]["analysis"], p["reason"])
+                t = p["translation_en"]
+                if args.force or not t or t["source_key"] != key:
+                    pending.append((p, key))
+        if not pending:
+            log.info("Nada a traduzir (sem análises novas).")
+            return 0
+        provider = None if args.offline else _make_provider(False, args.provider, max_tokens=6000)
+        ok = failed = 0
+        spent = 0.0
+        for p, key in pending:
+            analise = p["analysis"]["analysis"]
+            prov = provider or FakeProvider(exemplo_offline_json(analise, p["reason"]))
+            try:
+                r = traduzir_analise(analise, p["reason"], prov)
+            except (ResumoInvalido, ErroProvider, ValueError) as exc:
+                failed += 1
+                log.warning("%s: tradução falhou: %s", p["arxiv_id"], exc)
+                continue
+            store.save_translation(p["arxiv_id"], "en", key, r)
+            ok += 1
+            spent += r.custo_usd
+            log.info("%s traduzido%s  %s", p["arxiv_id"], " (com avisos)" if r.avisos else "", r.analise_en["tldr"])
+        log.info("%d traduzidos, %d falharam. Custo: US$ %.4f.", ok, failed, spent)
+    return 0 if failed == 0 else 1
+
+
 def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import datetime
     from pathlib import Path
@@ -264,6 +304,13 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--offline", action="store_true", help="LLM falso, sem rede (testes)")
     an.add_argument("--provider", choices=["api", "claude-code"])
     an.set_defaults(func=cmd_analyze)
+
+    tr = sub.add_parser("translate", help="versão em inglês das análises (para o site bilíngue)")
+    tr.add_argument("--all", action="store_true", help="todos os dias selecionados, não só hoje (backfill)")
+    tr.add_argument("--force", action="store_true", help="refaz mesmo as traduções em dia")
+    tr.add_argument("--offline", action="store_true", help="LLM falso, sem rede (testes)")
+    tr.add_argument("--provider", choices=["api", "claude-code"])
+    tr.set_defaults(func=cmd_translate)
 
     sel = sub.add_parser("select", help="escolhe os N papers do dia (prioriza ciência de dados)")
     sel.add_argument("--top", type=int, help="quantos papers (padrão TOP_N ou 3)")

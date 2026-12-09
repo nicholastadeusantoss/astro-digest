@@ -1,6 +1,6 @@
 # astro-digest 🔭
 
-🌐 [nicholastadeusantoss.github.io/astro-digest](https://nicholastadeusantoss.github.io/astro-digest/)
+🌐 [nicholastadeusantoss.github.io/astro-digest](https://nicholastadeusantoss.github.io/astro-digest/) · [English version](https://nicholastadeusantoss.github.io/astro-digest/en/)
 
 Pipeline em Python que acompanha diariamente os papers novos do **arXiv astro-ph**, escolhe os 3 mais relevantes para ciência de dados aplicada à astrofísica, resume em português com o Claude e entrega por e-mail e num site.
 
@@ -119,7 +119,7 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 
 1. restaura o banco SQLite do branch `data`, que guarda só os dados para não inchar o histórico do `main`;
 2. roda os testes e coleta os papers do dia;
-3. escolhe os 3 papers do dia (`select`) e faz a análise de investigador de cada um (`analyze`);
+3. escolhe os 3 papers do dia (`select`), faz a análise de investigador de cada um (`analyze`) e a versão em inglês para o site (`translate --all`);
 4. publica a lista do dia no resumo da execução, na aba Actions;
 5. salva o banco atualizado de volta no branch `data`;
 6. gera e publica o site no GitHub Pages.
@@ -166,6 +166,24 @@ Depois da seleção diária, o job `site` do workflow gera um site estático (`p
 
 Para ativar uma vez: Settings → Pages → Source: **GitHub Actions**.
 
+### Versão em inglês
+
+O site tem as mesmas páginas em inglês em `/en/` (mesmos nomes de arquivo), com um seletor **PT | EN** no topo que troca de idioma na mesma página. A escolha fica salva no navegador; na primeira visita à página inicial, quem usa o navegador em outro idioma que não o português vai direto para `/en/`. O e-mail continua em português.
+
+A análise é escrita em português e o comando `translate` faz uma **segunda chamada** que só traduz a análise já conferida (`astro_digest/analise/traducao.py`):
+
+- o modelo recebe só a análise em PT e o motivo da seleção, não o paper, então não tem de onde tirar fatos novos;
+- trechos citados, links, termos técnicos, tipo de estudo e nível de incerteza não passam pelo modelo: são copiados do original ("Tabela 1" vira "Table 1" por regra fixa);
+- as listas precisam voltar com o mesmo número de itens, senão a tradução é rejeitada e refeita;
+- números que aparecem só na versão em inglês viram aviso na página.
+
+Custo com Haiku: ~US$ 0,001 por paper. Se a tradução de um paper falhar, a página em inglês mostra a análise em português com um aviso. A tradução é refeita sozinha quando a análise ou o motivo mudam.
+
+```bash
+python -m astro_digest translate          # selecionados de hoje
+python -m astro_digest translate --all    # todos os dias que ainda não têm versão em inglês
+```
+
 ## Digest por e-mail (7h)
 
 O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 10:00 UTC (07:00 em Brasília). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers escolhidos no dia (com o motivo da escolha), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
@@ -210,6 +228,8 @@ python -m astro_digest digest --send                     # envia (usa SMTP_* do 
 `selections`: `arxiv_id` (PK), `selected_on`, `rank`, `score_ds`, `score_geral`, `reason`, `method`.
 
 `analyses`: `arxiv_id` (PK), `source` (fulltext/abstract), `analysis_json`, `evidence_found`/`evidence_total`, `warnings`, tokens e custo.
+
+`translations`: (`arxiv_id`, `lang`) (PK), `source_key` (hash da análise traduzida), `analysis_json`, `reason`, `warnings`, tokens e custo.
 
 `summaries`: `arxiv_id` (PK), `paper_version`, `model`, `prompt_version`, `summary_json`, `fidelity_ok`, `warnings` (JSON), `input_tokens`, `output_tokens`, `cost_usd`, `created_at`.
 
