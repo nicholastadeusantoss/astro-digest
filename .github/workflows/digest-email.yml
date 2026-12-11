@@ -1,11 +1,9 @@
 name: Digest por e-mail
 
+# Disparado de fora (cron-job.org → API workflow_dispatch) às 07h00 em Brasília,
+# de segunda a sexta. O agendador do GitHub (on.schedule) nunca disparou neste
+# repo; veja "Agendamento" no README.
 on:
-  schedule:
-    # 09:43 UTC = 06:43 em Brasília (sem horário de verão), segunda a sexta,
-    # depois da coleta/resumo da madrugada. Agendado um pouco antes das 7h e fora
-    # do minuto 0 porque o GitHub costuma atrasar disparos agendados.
-    - cron: "43 9 * * 1-5"
   workflow_dispatch:
 
 permissions:

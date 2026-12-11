@@ -115,7 +115,7 @@ python -m astro_digest digest --print            # o e-mail em texto; --send par
 
 ## Execução diária automática (GitHub Actions)
 
-O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diario.yml) roda de segunda a sexta às 03:00 UTC (meia-noite em Brasília), logo depois do anúncio do arXiv. Ele:
+O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diario.yml) roda de segunda a sexta às 00h17 em Brasília, logo depois do anúncio do arXiv, disparado de fora (veja [Agendamento](#agendamento-cron-joborg)). Ele:
 
 1. restaura o banco SQLite do branch `data`, que guarda só os dados para não inchar o histórico do `main`;
 2. roda os testes e coleta os papers do dia;
@@ -137,6 +137,30 @@ O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diar
 Sem nenhum dos dois segredos, o workflow só coleta. Para rodar na hora, use Actions → Digest diário → Run workflow.
 
 Para baixar o banco: `git fetch origin data && git show origin/data:astro_digest.db > data/astro_digest.db`.
+
+## Agendamento (cron-job.org)
+
+O `on.schedule` do GitHub Actions nunca disparou neste repositório (dezembro de 2026), mesmo com o cron correto e os workflows ativos. Por isso os dois workflows são disparados de fora, pela API `workflow_dispatch`, com o serviço gratuito [cron-job.org](https://cron-job.org). Vantagem extra: o horário é cumprido no minuto, sem a fila do agendador do GitHub.
+
+**1. Token do GitHub** (Settings da conta → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token):
+
+- Repository access: *Only select repositories* → `astro-digest`
+- Permissions → Repository permissions → **Actions: Read and write** (nada mais)
+- Validade: a maior permitida. Anote quando vence: no vencimento os disparos param.
+
+**2. Dois cronjobs no cron-job.org** (Create cronjob → aba *Advanced* para método, headers e corpo):
+
+| Campo | Digest diário | Digest por e-mail |
+|---|---|---|
+| URL | `https://api.github.com/repos/nicholastadeusantoss/astro-digest/actions/workflows/digest-diario.yml/dispatches` | `.../actions/workflows/digest-email.yml/dispatches` |
+| Horário | 00:17, seg–sex | 07:00, seg–sex |
+| Fuso | America/Sao_Paulo | America/Sao_Paulo |
+| Método | POST | POST |
+| Corpo | `{"ref":"main"}` | `{"ref":"main"}` |
+
+Headers (nos dois): `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `Content-Type: application/json`.
+
+A resposta esperada é **HTTP 204** (o cron-job.org mostra no histórico do job). 401/403 = token errado ou sem permissão de Actions; 404 = nome do arquivo ou repo errado. Use "Test run" no cron-job.org para conferir na hora: a execução aparece na aba Actions.
 
 ## Análise de investigador (texto completo)
 
@@ -186,7 +210,7 @@ python -m astro_digest translate --all    # todos os dias que ainda não têm ve
 
 ## Digest por e-mail (7h)
 
-O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 10:00 UTC (07:00 em Brasília). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers escolhidos no dia (com o motivo da escolha), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
+O workflow [`.github/workflows/digest-email.yml`](.github/workflows/digest-email.yml) roda de segunda a sexta às 07:00 em Brasília, disparado de fora (veja [Agendamento](#agendamento-cron-joborg)). Ele lê o banco do branch `data`, monta um e-mail em HTML com os papers escolhidos no dia (com o motivo da escolha), com resumo, termos técnicos, nível de incerteza e avisos da checagem de fidelidade, e envia por SMTP. LaTeX dos títulos é convertido para texto (`$\Lambda$CDM` → `ΛCDM`).
 
 Secrets necessários (Settings → Secrets and variables → Actions):
 

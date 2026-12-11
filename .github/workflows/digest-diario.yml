@@ -1,11 +1,9 @@
 name: Digest diário
 
+# Disparado de fora (cron-job.org → API workflow_dispatch) às 00h17 em Brasília,
+# de segunda a sexta, logo depois do anúncio do arXiv (~20h ET). O agendador do
+# GitHub (on.schedule) nunca disparou neste repo; veja "Agendamento" no README.
 on:
-  schedule:
-    # O arXiv anuncia de domingo a quinta por volta das 20h ET (~00h UTC).
-    # 03:17 UTC de segunda a sexta (~00h17 em Brasília). Minuto "quebrado" de
-    # propósito: no minuto 0 a fila do GitHub lota e o disparo atrasa ou é pulado.
-    - cron: "17 3 * * 1-5"
   workflow_dispatch:
     inputs:
       top:
