@@ -94,7 +94,7 @@ Só são resumidos papers sem resumo (ou com versão nova no arXiv), então roda
 
 ### Quando rodar
 
-O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de Nova York)**, ou seja, cerca de **22h em Brasília**. Rodar depois disso, ou na manhã seguinte, pega o anúncio do dia. Sexta e sábado à noite não há anúncio.
+O arXiv anuncia os papers de domingo a quinta por volta das **20h (horário de Nova York)**, mas o **feed RSS só é atualizado à meia-noite de Nova York** (01h em Brasília no horário padrão dos EUA, 02h no de verão). Antes disso o feed vem vazio. Rodar de madrugada ou de manhã pega o anúncio do dia. Sexta e sábado à noite não há anúncio.
 
 ## Seleção dos 3 papers do dia (Fase 3)
 
@@ -115,7 +115,7 @@ python -m astro_digest digest --print            # o e-mail em texto; --send par
 
 ## Execução diária automática (GitHub Actions)
 
-O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diario.yml) roda de segunda a sexta às 00h17 em Brasília, logo depois do anúncio do arXiv, disparado de fora (veja [Agendamento](#agendamento-cron-joborg)). Ele:
+O workflow [`.github/workflows/digest-diario.yml`](.github/workflows/digest-diario.yml) roda de segunda a sexta às 03h17 em Brasília, depois da atualização do feed RSS do arXiv (meia-noite em Nova York), disparado de fora (veja [Agendamento](#agendamento-cron-joborg)). Ele:
 
 1. restaura o banco SQLite do branch `data`, que guarda só os dados para não inchar o histórico do `main`;
 2. roda os testes e coleta os papers do dia;
@@ -153,7 +153,7 @@ O `on.schedule` do GitHub Actions nunca disparou neste repositório (dezembro de
 | Campo | Digest diário | Digest por e-mail |
 |---|---|---|
 | URL | `https://api.github.com/repos/nicholastadeusantoss/astro-digest/actions/workflows/digest-diario.yml/dispatches` | `.../actions/workflows/digest-email.yml/dispatches` |
-| Horário | 00:17, seg–sex | 07:00, seg–sex |
+| Horário | 03:17, seg–sex (só esse horário) | 07:00, seg–sex (só esse horário) |
 | Fuso | America/Sao_Paulo | America/Sao_Paulo |
 | Método | POST | POST |
 | Corpo | `{"ref":"main"}` | `{"ref":"main"}` |
