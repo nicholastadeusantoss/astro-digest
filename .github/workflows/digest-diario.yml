@@ -1,8 +1,8 @@
 name: Digest diário
 
-# Disparado de fora (cron-job.org → API workflow_dispatch) às 03h17 em Brasília,
-# de segunda a sexta. O anúncio sai ~20h ET, mas o feed RSS só é atualizado à
-# meia-noite ET (01h ou 02h em Brasília); antes disso vem vazio. O agendador do
+# Disparado de fora (cron-job.org → API workflow_dispatch) às 06h30 em Brasília,
+# de segunda a sexta, meia hora antes do e-mail (o run leva ~3 min). O feed RSS
+# do arXiv veio vazio às 03h17 e cheio às 07h17 (Brasília) em dez/2026. O agendador do
 # GitHub (on.schedule) nunca disparou neste repo; veja "Agendamento" no README.
 on:
   workflow_dispatch:

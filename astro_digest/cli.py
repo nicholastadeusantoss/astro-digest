@@ -23,7 +23,7 @@ def cmd_collect(args: argparse.Namespace, settings: Settings) -> int:
                 papers = client.fetch_daily(category)
                 papers = [p for p in papers if p.announce_type in settings.announce_types]
                 if not papers:
-                    log.info("%s: feed vazio (fim de semana, feriado ou antes da atualização do RSS à meia-noite ET).", category)
+                    log.info("%s: feed vazio (fim de semana, feriado ou antes da atualização do RSS do arXiv).", category)
             else:
                 papers = client.fetch_recent(category, days=args.days, max_results=args.max_results)
 
