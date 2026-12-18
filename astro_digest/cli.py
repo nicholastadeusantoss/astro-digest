@@ -247,7 +247,7 @@ def cmd_paper(args: argparse.Namespace, settings: Settings) -> int:
     try:
         if args.pdf:
             data = Path(args.pdf).read_bytes()
-            fonte = avulso.Fonte("pdf", args.ref or Path(args.pdf).name)
+            fonte = avulso.Fonte("pdf", args.ref or "")  # sem link público (PDF local ou enviado pelo site)
         else:
             texto_pedido = Path(args.from_file).read_text(encoding="utf-8") if args.from_file else (args.fonte or "")
             fonte = avulso.achar_fonte(texto_pedido)
