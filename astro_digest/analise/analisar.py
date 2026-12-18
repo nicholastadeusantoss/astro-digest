@@ -17,7 +17,8 @@ from .validacao import RelatorioEvidencias, checar_evidencias
 
 # Limites "macios": listas longas demais são cortadas (o modelo costuma exagerar em termos),
 # em vez de jogar fora uma análise boa. Strings têm folga no schema.
-_MAX_LISTAS = {"resultados": 5, "limitacoes_dos_autores": 5, "observacoes_criticas": 4, "termos_tecnicos": 6}
+_MAX_LISTAS = {"resultados": 5, "limitacoes_dos_autores": 5, "observacoes_criticas": 4, "termos_tecnicos": 6,
+               "visao_de_rua": 4}
 
 
 def sanear(dados: dict) -> dict:

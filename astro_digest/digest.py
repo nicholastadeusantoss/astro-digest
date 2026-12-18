@@ -41,6 +41,14 @@ LABELS = {
         "levels": {"baixa": "baixa", "media": "média", "média": "média", "alta": "alta"},
         "check": "⚠ Checagem automática:", "no_summary": "Resumo ainda não gerado.",
         "how": "Como", "why_matters": "Por que importa", "fallback": "",
+        "pass1": "1ª passagem · Visão panorâmica", "pass2": "2ª passagem · Mergulho (3 a 5 min)",
+        "pass3": "3ª passagem · Visão de rua: onde ler a fundo", "duck": "Sem jargão (patinho de borracha)",
+        "verdict": {"ler_a_fundo": "Vale ler a fundo", "mergulho": "Vale um mergulho de 5 min",
+                    "panorama": "Basta o panorama"},
+        "difficulty": {"acessivel": "Leitura acessível", "intermediario": "Leitura intermediária",
+                       "avancado": "Leitura avançada"},
+        "tip": "Se travar:", "debate": "Debate", "question": "Pergunta", "conclusion": "Conclusão",
+        "details": "Detalhes para a leitura atenta",
     },
     "en": {
         "tipo": {"observacional": "Observational", "teorico": "Theoretical", "simulacao": "Simulation",
@@ -57,6 +65,14 @@ LABELS = {
         "check": "⚠ Automatic check:", "no_summary": "Summary not generated yet.",
         "how": "How", "why_matters": "Why it matters",
         "fallback": "English version not available yet for this paper; showing the original Portuguese text.",
+        "pass1": "Pass 1 · Bird's-eye view", "pass2": "Pass 2 · Swoop (3 to 5 min)",
+        "pass3": "Pass 3 · Street view: where to read closely", "duck": "No jargon (rubber duck)",
+        "verdict": {"ler_a_fundo": "Worth a close read", "mergulho": "Worth a 5-minute swoop",
+                    "panorama": "The overview is enough"},
+        "difficulty": {"acessivel": "Accessible read", "intermediario": "Intermediate read",
+                       "avancado": "Advanced read"},
+        "tip": "If you get stuck:", "debate": "Debate", "question": "Question", "conclusion": "Conclusion",
+        "details": "Details for a careful read",
     },
 }
 
@@ -162,13 +178,15 @@ def _analysis_body(i: dict, collapsible: bool, L: dict, lang: str) -> str:
     fonte = L["read_full"] if a["source"] == "fulltext" else L["read_abs"]
     ok = a["evidence_total"] and a["evidence_found"] == a["evidence_total"]
     nivel = L["levels"].get(r["incerteza"]["nivel"], r["incerteza"]["nivel"])
-    meta = (f"<div class='meta'><span>{fonte}</span>"
-            f"<span class='{'good' if ok else 'warn'}'>{L['evidence']}: {a['evidence_found']}/{a['evidence_total']}</span>"
-            f"<span>{escape(L['tipo'].get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
-            f"<span>{escape(L['uncertainty'].format(x=nivel))}</span></div>"
+    meta = (f"<div class='meta'><span class='m'>{fonte}</span>"
+            f"<span class='m {'good' if ok else 'warn'}'>{L['evidence']}: {a['evidence_found']}/{a['evidence_total']}</span>"
+            f"<span class='m'>{escape(L['tipo'].get(r['tipo_de_estudo'], r['tipo_de_estudo']))}</span>"
+            f"<span class='m'>{escape(L['uncertainty'].format(x=nivel))}</span></div>"
             f"<p class='small'>{escape(r['incerteza']['motivos'])}</p>")
     ws = _warnings(a["warnings"], lang) + list(i.get("extra_warnings", []))
     avisos = f"<p class='alert'>{L['check']} {escape('; '.join(ws))}</p>" if ws else ""
+    if "mergulho" in r:
+        return _three_pass_body(r, collapsible, L, res, metodo, lim, obs, repro, termos) + meta + avisos
     return (
         f"<p class='tldr'>{escape(r['tldr'])}</p>"
         + _section(L["problem"], f"<p>{escape(r['problema'])}</p>", False)
@@ -180,6 +198,38 @@ def _analysis_body(i: dict, collapsible: bool, L: dict, lang: str) -> str:
         + _section(L["repro"], repro, collapsible)
         + _section(L["terms"], f"<ul class='list small'>{termos}</ul>" if termos else "", collapsible)
         + meta + avisos
+    )
+
+
+def _three_pass_body(r: dict, collapsible: bool, L: dict, res: str, metodo: str, lim: str, obs: str,
+                     repro: str, termos: str) -> str:
+    """Leitura em três passagens (análises inv-v3 em diante): panorâmica, mergulho, visão de rua."""
+    pan, mer = r["panoramica"], r["mergulho"]
+    v = pan["veredito"]
+    pass1 = (f"<div class='verdict-row'><span class='verdict verdict-{escape(v)}'>{escape(L['verdict'].get(v, v))}</span>"
+             f"<span class='chip'>{escape(L['difficulty'].get(pan['dificuldade'], pan['dificuldade']))}</span></div>"
+             f"<p class='tldr'>{escape(r['tldr'])}</p>"
+             f"<p class='verdict-why'>{escape(pan['motivo'])}</p>"
+             f"<p class='small'><b>{L['tip']}</b> {escape(pan['dica_de_leitura'])}</p>")
+    pass2 = (f"<dl class='grid'><dt>{L['debate']}</dt><dd>{escape(mer['debate'])}</dd>"
+             f"<dt>{L['question']}</dt><dd>{escape(mer['pergunta'])}</dd>"
+             f"<dt>{L['method']}</dt><dd>{escape(mer['metodo'])}</dd>"
+             f"<dt>{L['conclusion']}</dt><dd>{escape(mer['conclusao'])}</dd></dl>")
+    rua = "".join(f"<li><b>{escape(x['local'])}</b>: {escape(x['o_que_procurar'])}</li>" for x in r["visao_de_rua"])
+    return (
+        _section(L["pass1"], pass1, False)
+        + _section(L["pass2"], pass2, False)
+        + _section(L["duck"], f"<p class='duck'>{escape(r['patinho_de_borracha'])}</p>", False)
+        + _section(L["for_ds"], f"<p class='ds'>{escape(r['relevancia_ciencia_de_dados'])}</p>", False)
+        + _section(L["pass3"], f"<ol class='list route'>{rua}</ol>", False)
+        + (f"<div class='label details-label'>{L['details']}</div>" if collapsible else "")
+        + _section(L["results"], f"<ol class='list'>{res}</ol>", collapsible)
+        + _section(L["problem"], f"<p>{escape(r['problema'])}</p>", collapsible)
+        + _section(L["method"], metodo, collapsible)
+        + _section(L["limits"], f"<ul class='list'>{lim}</ul>", collapsible)
+        + _section(L["critical"], f"<ul class='list'>{obs}</ul>" if obs else "", collapsible)
+        + _section(L["repro"], repro, collapsible)
+        + _section(L["terms"], f"<ul class='list small'>{termos}</ul>" if termos else "", collapsible)
     )
 
 
@@ -275,6 +325,16 @@ EMAIL_STYLES = {
     "small": "font-size:12px;color:#80869c;margin:2px 0",
     "alert": "background:#fff4e5;color:#8a4b00;font-size:12px;padding:6px 10px;border-radius:6px",
     "links": "margin-top:12px;font-size:13px",
+    "verdict-row": "margin:0 0 8px",
+    "verdict": "display:inline-block;font-weight:700;font-size:13px;border-radius:10px;padding:3px 10px;margin-right:6px",
+    "verdict-ler_a_fundo": "background:#e6f4ea;color:#1e7a3c",
+    "verdict-mergulho": "background:#e8edff;color:#3b5bdb",
+    "verdict-panorama": "background:#f1f3f9;color:#4a5068",
+    "verdict-why": "margin:0 0 6px;font-size:14px",
+    "duck": "margin:0;background:#fff8e1;border-radius:6px;padding:8px 12px",
+    "route": "margin:4px 0;padding-left:20px",
+    "details-label": "",
+    "m": "margin-right:12px",
 }
 
 
@@ -326,7 +386,15 @@ def render_text(items: list[dict], date: str) -> str:
         if i.get("reason"):
             lines.append(f"  Por que ler: {i['reason']}")
         if i.get("analysis"):
-            lines.append(f"  TL;DR: {i['analysis']['analysis']['tldr']}")
+            r = i["analysis"]["analysis"]
+            if "panoramica" in r:
+                v = LABELS["pt"]["verdict"].get(r["panoramica"]["veredito"], "")
+                lines.append(f"  {v}: {r['panoramica']['motivo']}")
+            lines.append(f"  TL;DR: {r['tldr']}")
+            if "patinho_de_borracha" in r:
+                lines.append(f"  Sem jargão: {r['patinho_de_borracha']}")
+            for x in r.get("visao_de_rua", []):
+                lines.append(f"  Ler a fundo, {x['local']}: {x['o_que_procurar']}")
         elif i["summary"]:
             r = i["summary"]["summary"]
             lines.append(f"  {r['titulo_pt']}\n  O que fez: {r['o_que_fez']}")

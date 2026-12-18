@@ -29,6 +29,13 @@ def traducao(**over):
         "data_science_relevance": "Example of SBI with a CNN and a train/validation/test split.",
         "term_explanations": ["Measuring the expansion from the delay between images."],
         "uncertainty_reasons": "Clear text.", "why_read": "Shows SBI with a CNN.",
+        "verdict_reason": "Good SBI example, but a toy study.", "reading_tip": "Start with Section 2.",
+        "swoop_debate": "Explicit likelihood versus simulation-based inference.",
+        "swoop_question": "Does a CNN trained on simulations recover H0?",
+        "swoop_method": "CNN trained on 100000 simulated lenses.",
+        "swoop_conclusion": "It recovers H0, with possible line-of-sight bias.",
+        "street_view": ["How they split training, validation and test.", "The validation RMSE."],
+        "rubber_duck": "The authors taught a program to measure the expansion of the Universe from fake images.",
     }
     base.update(over)
     return json.dumps(base)
@@ -54,6 +61,21 @@ def test_translation_keeps_quotes_links_and_terms_from_original():
     assert en["tipo_de_estudo"] == pt["tipo_de_estudo"] and en["incerteza"]["nivel"] == "baixa"
     assert not r.avisos
     assert pt["tldr"].startswith("Usa uma CNN")  # original intacto
+    # três passagens: veredito e dificuldade copiados; textos traduzidos; local do roteiro por regra
+    assert en["panoramica"]["veredito"] == "mergulho" and en["panoramica"]["dificuldade"] == "intermediario"
+    assert en["mergulho"]["pergunta"].startswith("Does a CNN")
+    assert [x["local"] for x in en["visao_de_rua"]] == ["Section 2", "Table 1"]
+    assert en["patinho_de_borracha"].startswith("The authors")
+
+
+def test_old_analysis_without_three_passes_translates_with_empty_fields():
+    antiga = {k: v for k, v in analise().items() if k not in ("panoramica", "mergulho", "visao_de_rua", "patinho_de_borracha")}
+    vazios = dict(verdict_reason="", reading_tip="", swoop_debate="", swoop_question="", swoop_method="",
+                  swoop_conclusion="", street_view=[], rubber_duck="")
+    r = traduzir_analise(antiga, MOTIVO, FakeProvider(traducao(**vazios)))
+    assert "mergulho" not in r.analise_en and r.analise_en["tldr"].startswith("Uses")
+    with pytest.raises(ResumoInvalido, match="rubber_duck"):
+        traduzir_analise(antiga, MOTIVO, FakeProvider(traducao(**{**vazios, "rubber_duck": "invented"})))
 
 
 def test_translation_flags_new_numbers():
