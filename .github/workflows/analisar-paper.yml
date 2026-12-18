@@ -1,0 +1,193 @@
+name: Analisar paper avulso
+
+# Duas portas de entrada:
+# - issue com título "[paper] ..." (modelo "Analisar paper"), com o PDF arrastado no corpo ou um link do arXiv;
+# - Run workflow, com um ID/link do arXiv ou a URL de um PDF.
+# A análise em três passagens volta como comentário na issue, vira página no site (avulsos/<id>.html)
+# e é enviada por e-mail (se os secrets SMTP existirem).
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      fonte:
+        description: "ID ou link do arXiv, ou URL de um PDF"
+        required: true
+      titulo:
+        description: "Título (opcional, para PDFs sem metadados)"
+        required: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  issues: write
+
+# Mesmo grupo do digest diário: os dois gravam o banco no branch "data", então rodam um de cada vez.
+concurrency:
+  group: digest-diario
+  cancel-in-progress: false
+
+env:
+  USER_AGENT: astro-digest/0.1 (+https://github.com/${{ github.repository }})
+  DB_PATH: data/astro_digest.db
+  DATA_BRANCH: data
+
+jobs:
+  analisar:
+    # Repositório público: só o dono dispara (cada análise gasta créditos do LLM).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.event.issue.title, '[paper]') && github.event.issue.user.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      ok: ${{ steps.paper.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Restaurar banco do branch de dados
+        run: |
+          mkdir -p data
+          if git fetch --depth 1 origin "$DATA_BRANCH"; then
+            git show "origin/$DATA_BRANCH:astro_digest.db" > "$DB_PATH" || rm -f "$DB_PATH"
+          fi
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Escolher provedor
+        id: provider
+        env:
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_API: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_OAUTH" = "true" ]; then echo "name=claude-code" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_API" = "true" ]; then echo "name=api" >> "$GITHUB_OUTPUT"
+          else echo "::error::Sem segredo de LLM (ANTHROPIC_API_KEY ou CLAUDE_CODE_OAUTH_TOKEN)."; exit 1; fi
+
+      - name: Instalar Claude Code
+        if: steps.provider.outputs.name == 'claude-code'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Texto da issue/inputs vai por variável de ambiente (nunca interpolado no script).
+      - name: Analisar
+        id: paper
+        env:
+          LLM_PROVIDER: ${{ steps.provider.outputs.name }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_MODEL: ${{ vars.CLAUDE_CODE_MODEL || 'haiku' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-haiku-5-5' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          INPUT_FONTE: ${{ inputs.fonte }}
+          INPUT_TITULO: ${{ inputs.titulo }}
+        run: |
+          if [ -n "$ISSUE_URL" ]; then
+            printf '%s' "$ISSUE_BODY" > pedido.md
+            titulo=$(printf '%s' "$ISSUE_TITLE" | sed -E 's/^\[paper\][[:space:]]*//')
+            ref="$ISSUE_URL"
+          else
+            printf '%s' "$INPUT_FONTE" > pedido.md
+            titulo="$INPUT_TITULO"
+            ref=""
+          fi
+          args=(paper --from-file pedido.md --ref "$ref" --out-json resultado.json)
+          [ -n "$titulo" ] && args+=(--title "$titulo")
+          if python -m astro_digest "${args[@]}"; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+          [ -f resultado.json ] || echo '{"ok": false, "erro": "falha inesperada (veja o log)"}' > resultado.json
+          echo "id=$(jq -r '.id // empty' resultado.json)" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Paper avulso"
+            jq -r '.comentario // ("Falhou: " + .erro)' resultado.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Salvar banco no branch de dados
+        if: steps.paper.outputs.ok == 'true'
+        run: |
+          tmp=$(mktemp -d)
+          cp "$DB_PATH" "$tmp/astro_digest.db"
+          cd "$tmp"
+          git init -q -b "$DATA_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin "$DATA_BRANCH"; then git reset -q --soft "origin/$DATA_BRANCH"; fi
+          git add astro_digest.db
+          git diff --cached --quiet && { echo "Sem mudanças no banco."; exit 0; }
+          git commit -qm "Paper avulso $(date -u +%F)"
+          git push -q origin "HEAD:$DATA_BRANCH"
+
+      - name: Responder na issue
+        if: always() && github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OK: ${{ steps.paper.outputs.ok }}
+          NUM: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$OK" = "true" ]; then
+            jq -r '.comentario' resultado.json > comentario.md
+          else
+            erro=$( [ -f resultado.json ] && jq -r '.erro // "erro desconhecido"' resultado.json || echo "o workflow falhou antes da análise")
+            printf 'Não consegui analisar este paper: %s\n\nDetalhes no [log da execução](%s). Corrija e abra outra issue, ou use o Run workflow com o link.\n' "$erro" "$RUN_URL" > comentario.md
+          fi
+          gh api "repos/${{ github.repository }}/issues/$NUM/comments" -F body=@comentario.md > /dev/null
+          if [ "$OK" = "true" ]; then gh api -X PATCH "repos/${{ github.repository }}/issues/$NUM" -f state=closed > /dev/null; fi
+
+      - name: Enviar por e-mail
+        if: steps.paper.outputs.ok == 'true'
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          PAPER_ID: ${{ steps.paper.outputs.id }}
+        run: |
+          if [ -z "$SMTP_USER" ] || [ -z "$SMTP_PASSWORD" ]; then echo "Sem secrets SMTP; pulando e-mail."; exit 0; fi
+          python -m astro_digest digest --paper "$PAPER_ID" --send
+
+  site:
+    needs: analisar
+    if: needs.analisar.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Baixar banco do branch de dados
+        run: |
+          mkdir -p data
+          git fetch --depth 1 origin "$DATA_BRANCH"
+          git show "origin/$DATA_BRANCH:astro_digest.db" > "$DB_PATH"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Gerar site
+        run: |
+          pip install -r requirements.txt
+          python -m astro_digest site --out site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -130,6 +130,8 @@ T = {
         "archive_hero": "{n} dias publicados.", "empty": "Vazio por enquanto.",
         "index_title": "astro-digest · papers de astrofísica em português", "archive_title": "astro-digest · arquivo",
         "about_title": "astro-digest · sobre", "about_hero": "Papers de astrofísica em português, todo dia útil.",
+        "on_demand_heading": "Papers avulsos",
+        "on_demand_hero": "Paper avulso, pedido à mão e analisado no formato do digest.",
     },
     "en": {
         "html_lang": "en", "today": "Today", "archive": "Archive", "about": "About",
@@ -145,6 +147,8 @@ T = {
         "archive_hero": "{n} days published.", "empty": "Empty for now.",
         "index_title": "astro-digest · daily astrophysics papers, explained", "archive_title": "astro-digest · archive",
         "about_title": "astro-digest · about", "about_hero": "Astrophysics papers, analyzed every weekday.",
+        "on_demand_heading": "On-demand papers",
+        "on_demand_hero": "A paper requested by hand and analyzed in the digest format.",
     },
 }
 
@@ -275,6 +279,7 @@ def build_site(store: PaperStore, outdir: str | Path, recent: int = 10) -> int:
     out.mkdir(parents=True, exist_ok=True)
     days = store.selection_days()
     selections = {day: store.selection(day) for day in days}
+    avulsos = [i for i in store.on_demand() if i.get("analysis")]
     n_papers = store.count()
 
     for lang in ("pt", "en"):
@@ -299,11 +304,22 @@ def build_site(store: PaperStore, outdir: str | Path, recent: int = 10) -> int:
             body = ""
         _write(out, lang, "index.html", _page(lang, "index.html", t["index_title"], hero, body))
 
+        for i in avulsos:
+            path = f"avulsos/{i['arxiv_id']}.html"
+            title = _short(clean_latex(i["title"]), 90)
+            hero = f"<h1>{escape(title)}</h1><p>{t['on_demand_hero']}</p>"
+            _write(out, lang, path, _page(lang, path, f"astro-digest · {title}", hero, _day_cards([i], lang)))
+
         archive = "".join(_day_link(store, d, lang) for d in days)
+        avulsos_html = "".join(
+            f"<li><a href='avulsos/{escape(i['arxiv_id'])}.html'><b>{_fmt(i['requested_at'][:10], lang)}</b>"
+            f"<span>{escape(_short(clean_latex(i['title']), 90))}</span></a></li>" for i in avulsos)
         _write(out, lang, "arquivo.html", _page(
             lang, "arquivo.html", t["archive_title"],
             f"<h1>{t['archive']}</h1><p>{t['archive_hero'].format(n=len(days))}</p>",
-            f"<ul class='days'>{archive}</ul>" if archive else f"<div class='prose'>{t['empty']}</div>"))
+            (f"<ul class='days'>{archive}</ul>" if archive else f"<div class='prose'>{t['empty']}</div>")
+            + (f"<h2 class='section' id='avulsos'>{t['on_demand_heading']}</h2><ul class='days'>{avulsos_html}</ul>"
+               if avulsos_html else "")))
 
         _write(out, lang, "sobre.html", _page(
             lang, "sobre.html", t["about_title"], f"<h1>{t['about']}</h1><p>{t['about_hero']}</p>",

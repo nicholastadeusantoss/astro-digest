@@ -224,14 +224,102 @@ def cmd_translate(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if failed == 0 else 1
 
 
+def cmd_paper(args: argparse.Namespace, settings: Settings) -> int:
+    """Paper avulso (PDF ou arXiv): análise em três passagens, tradução e página própria no site."""
+    import json
+    import os
+    from pathlib import Path
+
+    from astro_digest import avulso
+    from astro_digest.analise import analisar_paper, exemplo_offline_json
+    from astro_digest.analise.traducao import chave_origem, traduzir_analise
+    from astro_digest.digest import SITE_URL, render_markdown
+    from astro_digest.fulltext import fetch_fulltext, pdf_to_text
+    from astro_digest.resumo import FakeProvider, ResumoInvalido
+    from astro_digest.resumo.providers import ErroProvider
+
+    def falha(msg: str) -> int:
+        log.error(msg)
+        if args.out_json:
+            Path(args.out_json).write_text(json.dumps({"ok": False, "erro": msg}, ensure_ascii=False), encoding="utf-8")
+        return 1
+
+    try:
+        if args.pdf:
+            data = Path(args.pdf).read_bytes()
+            fonte = avulso.Fonte("pdf", args.ref or Path(args.pdf).name)
+        else:
+            texto_pedido = Path(args.from_file).read_text(encoding="utf-8") if args.from_file else (args.fonte or "")
+            fonte = avulso.achar_fonte(texto_pedido)
+            data = None
+        if fonte.tipo == "pdf":
+            data = data or avulso.baixar(fonte.valor, token=os.getenv("GITHUB_TOKEN"))
+            texto = pdf_to_text(data)
+            if len(texto) < 2_000:
+                return falha("O PDF não tem texto extraível (é uma imagem escaneada?).")
+            paper = avulso.paper_de_pdf(data, fonte.valor, texto, args.title)
+            origem = "pdf"
+        else:
+            client = ArxivClient(settings.user_agent, settings.request_delay)
+            paper = avulso.paper_do_arxiv(client, fonte.valor)
+            texto, origem = (None, "") if args.offline else fetch_fulltext(client, paper.arxiv_id, paper.version)
+    except Exception as exc:  # rede, PDF inválido, ID inexistente
+        return falha(f"Não consegui ler o paper: {exc}")
+
+    with PaperStore(args.db or settings.db_path) as store:
+        store.save([paper])
+        store.save_on_demand(paper.arxiv_id, args.ref or "")
+        row = store.on_demand(paper.arxiv_id)[0]
+        feita = row["analysis"]
+        if args.force or not feita or feita["paper_version"] < paper.version or feita["source"] == "abstract":
+            provider = (FakeProvider(exemplo_offline_json()) if args.offline
+                        else _make_provider(False, args.provider, max_tokens=8000))
+            try:
+                r = analisar_paper(row["title"], row["abstract"], provider, fulltext=texto, categorias=row["categories"])
+            except (ResumoInvalido, ErroProvider, ValueError) as exc:
+                return falha(f"A análise falhou: {exc}")
+            store.save_analysis(paper.arxiv_id, paper.version, r.to_dict())
+            log.info("%s [%s] evidências %d/%d  %s", paper.arxiv_id, origem or r.fonte, r.evidencias.encontrados,
+                     r.evidencias.total, r.analise.tldr)
+        else:
+            log.info("%s já tinha análise; use --force para refazer.", paper.arxiv_id)
+        row = store.on_demand(paper.arxiv_id)[0]
+
+        # versão em inglês para o site (se falhar, a página EN mostra o português com aviso)
+        analise = row["analysis"]["analysis"]
+        key = chave_origem(analise, "")
+        t = row["translation_en"]
+        if args.force or not t or t["source_key"] != key:
+            try:
+                from astro_digest.analise.traducao import exemplo_offline_json as fake_en
+                prov = (FakeProvider(fake_en(analise, "")) if args.offline
+                        else _make_provider(False, args.provider, max_tokens=6000))
+                store.save_translation(paper.arxiv_id, "en", key, traduzir_analise(analise, "", prov))
+            except (ResumoInvalido, ErroProvider, ValueError) as exc:
+                log.warning("%s: tradução falhou: %s", paper.arxiv_id, exc)
+        row = store.on_demand(paper.arxiv_id)[0]
+
+    pagina = f"{SITE_URL}/avulsos/{paper.arxiv_id}.html"
+    print(f"{paper.arxiv_id}\t{row['title']}\t{pagina}")
+    if args.out_json:
+        Path(args.out_json).write_text(json.dumps({
+            "ok": True, "id": paper.arxiv_id, "titulo": row["title"], "pagina": pagina,
+            "comentario": render_markdown(row, pagina),
+        }, ensure_ascii=False), encoding="utf-8")
+    return 0
+
+
 def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
     from datetime import datetime
     from pathlib import Path
 
-    from astro_digest.digest import recent_items, render_html, render_text, send_email
+    from astro_digest.digest import clean_latex, recent_items, render_html, render_text, send_email
 
     with PaperStore(args.db or settings.db_path) as store:
-        items = recent_items(store, hours=args.hours) if args.all else store.selection(_today())
+        if args.paper:
+            items = store.on_demand(args.paper)
+        else:
+            items = recent_items(store, hours=args.hours) if args.all else store.selection(_today())
     if not items:
         log.info("Nada para enviar hoje (sem seleção do dia: fim de semana, feriado ou coleta falhou).")
         return 0
@@ -243,7 +331,9 @@ def cmd_digest(args: argparse.Namespace, settings: Settings) -> int:
         Path(args.out).write_text(html, encoding="utf-8")
         log.info("Digest salvo em %s (%d papers).", args.out, len(items))
     if args.send:
-        send_email(f"🔭 Digest astro-ph · {date} · {len(items)} papers", html, text)
+        subject = (f"🔭 Paper avulso · {clean_latex(items[0]['title'])[:80]}" if args.paper
+                   else f"🔭 Digest astro-ph · {date} · {len(items)} papers")
+        send_email(subject, html, text)
         log.info("Digest enviado por e-mail (%d papers).", len(items))
     return 0
 
@@ -327,7 +417,20 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--out", help="salva o HTML neste arquivo")
     d.add_argument("--print", action="store_true", help="mostra a versão em texto no terminal")
     d.add_argument("--send", action="store_true", help="envia por e-mail (SMTP_USER, SMTP_PASSWORD, EMAIL_TO)")
+    d.add_argument("--paper", help="só este paper avulso (ID do comando `paper`)")
     d.set_defaults(func=cmd_digest)
+
+    pa = sub.add_parser("paper", help="analisa um paper avulso (PDF ou arXiv) no formato do digest")
+    pa.add_argument("fonte", nargs="?", help="ID ou link do arXiv, ou URL de um PDF")
+    pa.add_argument("--from-file", help="acha o PDF/link do arXiv dentro deste arquivo de texto (ex.: corpo da issue)")
+    pa.add_argument("--pdf", help="caminho de um PDF local")
+    pa.add_argument("--title", help="título (PDFs costumam não trazer nos metadados)")
+    pa.add_argument("--ref", default="", help="de onde veio o pedido (ex.: link da issue)")
+    pa.add_argument("--force", action="store_true", help="refaz a análise mesmo se já existir")
+    pa.add_argument("--offline", action="store_true", help="LLM falso, sem custo (testes)")
+    pa.add_argument("--provider", choices=["api", "claude-code"])
+    pa.add_argument("--out-json", help="grava o resultado (id, página, comentário em Markdown) neste arquivo")
+    pa.set_defaults(func=cmd_paper)
 
     st = sub.add_parser("site", help="gera o site estático (GitHub Pages)")
     st.add_argument("--out", default="site", help="pasta de saída (padrão: site)")

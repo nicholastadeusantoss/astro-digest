@@ -48,7 +48,7 @@ LABELS = {
         "difficulty": {"acessivel": "Leitura acessível", "intermediario": "Leitura intermediária",
                        "avancado": "Leitura avançada"},
         "tip": "Se travar:", "debate": "Debate", "question": "Pergunta", "conclusion": "Conclusão",
-        "details": "Detalhes para a leitura atenta",
+        "details": "Detalhes para a leitura atenta", "on_demand": "avulso",
     },
     "en": {
         "tipo": {"observacional": "Observational", "teorico": "Theoretical", "simulacao": "Simulation",
@@ -72,7 +72,7 @@ LABELS = {
         "difficulty": {"acessivel": "Accessible read", "intermediario": "Intermediate read",
                        "avancado": "Advanced read"},
         "tip": "If you get stuck:", "debate": "Debate", "question": "Question", "conclusion": "Conclusion",
-        "details": "Details for a careful read",
+        "details": "Details for a careful read", "on_demand": "on demand",
     },
 }
 
@@ -80,6 +80,7 @@ _WARN_EN = [
     (re.compile(r"^Trecho citado não encontrado no texto \((.*?)\): (.*)$", re.S), r"Quoted passage not found in the text (\1): \2"),
     (re.compile(r"^Números que não aparecem no texto: (.*)$", re.S), r"Numbers that do not appear in the text: \1"),
     (re.compile(r"^Link que não aparece no texto: (.*)$", re.S), r"Link that does not appear in the text: \1"),
+    (re.compile(r"^Local do roteiro não encontrado no texto: (.*)$", re.S), r"Reading-route location not found in the text: \1"),
 ]
 
 
@@ -153,7 +154,10 @@ def _chips(i: dict, L: dict) -> str:
         chips.append(f"<span class='rank'>{int(i['rank'])}</span>")
     if i.get("score_ds", 0) >= 6:
         chips.append(f"<span class='chip chip-ds'>{L['ds_chip']}</span>")
-    chips.append(f"<span class='chip'>{L['new'] if i['announce_type'] == 'new' else L['cross']}</span>")
+    if i.get("on_demand"):
+        chips.append(f"<span class='chip'>{L['on_demand']}</span>")
+    else:
+        chips.append(f"<span class='chip'>{L['new'] if i['announce_type'] == 'new' else L['cross']}</span>")
     chips.append(f"<span class='chip'>{escape(i['primary_category'])}</span>")
     return f"<div class='chips'>{''.join(chips)}</div>"
 
@@ -269,6 +273,7 @@ def render_card(i: dict, collapsible: bool = False, lang: str = "pt") -> str:
     L = LABELS[lang]
     body_lang = "pt" if i.get("fallback") else lang
     title = escape(clean_latex(i["title"]))
+    paper_link = escape(i["link"]) if i.get("link") else "#"
     titulo_pt = ""
     if i.get("analysis"):
         titulo_pt = i["analysis"]["analysis"]["titulo_pt"]
@@ -283,13 +288,17 @@ def render_card(i: dict, collapsible: bool = False, lang: str = "pt") -> str:
     if i.get("fallback") and body_lang != lang:
         body = f"<div lang='pt-BR'>{body}</div>"
     aid = escape(i["arxiv_id"])
-    links = (f"<div class='links'><a href='{escape(i['link'])}'>arXiv</a>"
-             f"<a href='https://arxiv.org/pdf/{aid}'>PDF</a><a href='https://arxiv.org/html/{aid}'>HTML</a></div>")
+    if aid.startswith("pdf-"):  # PDF avulso, fora do arXiv
+        links = f"<div class='links'><a href='{escape(i['link'])}'>PDF</a></div>" if i.get("link") else ""
+    else:
+        links = (f"<div class='links'><a href='{escape(i['link'])}'>arXiv</a>"
+                 f"<a href='https://arxiv.org/pdf/{aid}'>PDF</a><a href='https://arxiv.org/html/{aid}'>HTML</a></div>")
     return (
         f"<article class='card' id='{aid}'>{_chips(i, L)}"
-        f"<h2 class='title'><a href='{escape(i['link'])}'>{title}</a></h2>"
+        f"<h2 class='title'><a href='{paper_link}'>{title}</a></h2>"
         + (f"<p class='title-pt'>{escape(titulo_pt)}</p>" if titulo_pt else "")
-        + f"<p class='authors'>{escape(_authors_full(i['authors'], lang))} · {aid}</p>"
+        + f"<p class='authors'>{escape(_authors_full(i['authors'], lang) or '—')}"
+        + (f" · {aid}" if not aid.startswith("pdf-") else "") + "</p>"
         f"{note}{why}{body}{links}</article>"
     )
 
@@ -352,7 +361,12 @@ def inline_styles(html: str) -> str:
 
 def render_html(items: list[dict], date: str) -> str:
     """E-mail do dia: o mesmo conteúdo da página do site, em HTML compatível com clientes de e-mail."""
-    if items and "rank" in items[0]:
+    if items and items[0].get("on_demand"):
+        intro = ("Paper avulso que você pediu, analisado no formato do digest. Análise gerada por IA (Claude) "
+                 "a partir do texto completo, com os trechos citados conferidos automaticamente. "
+                 "Confira o paper antes de citar.")
+        site_link = f"{SITE_URL}/avulsos/{items[0]['arxiv_id']}.html"
+    elif items and "rank" in items[0]:
         intro = (f"Os {len(items)} papers escolhidos hoje no astro-ph, com prioridade para ciência de dados. "
                  "Análises geradas por IA (Claude) a partir do texto completo, com os trechos citados conferidos "
                  "automaticamente. Confira o paper antes de citar.")
@@ -399,6 +413,41 @@ def render_text(items: list[dict], date: str) -> str:
             r = i["summary"]["summary"]
             lines.append(f"  {r['titulo_pt']}\n  O que fez: {r['o_que_fez']}")
         lines.append("")
+    return "\n".join(lines)
+
+
+def render_markdown(i: dict, pagina: str = "") -> str:
+    """Resumo em Markdown (comentário na issue que pediu o paper avulso): as três passagens."""
+    lines = [f"### {clean_latex(i['title'])}"]
+    a = i.get("analysis")
+    if not a:
+        return "\n".join(lines + ["", "Análise ainda não gerada."])
+    r = a["analysis"]
+    L = LABELS["pt"]
+    if r.get("titulo_pt"):
+        lines.append(f"_{r['titulo_pt']}_")
+    lines.append("")
+    if "panoramica" in r:
+        pan, mer = r["panoramica"], r["mergulho"]
+        lines += [f"**{L['verdict'].get(pan['veredito'], pan['veredito'])}** · "
+                  f"{L['difficulty'].get(pan['dificuldade'], pan['dificuldade'])}", "",
+                  f"**{r['tldr']}**", "", pan["motivo"], "", f"_{L['tip']}_ {pan['dica_de_leitura']}", "",
+                  f"#### {L['pass2']}",
+                  f"- **{L['debate']}:** {mer['debate']}", f"- **{L['question']}:** {mer['pergunta']}",
+                  f"- **{L['method']}:** {mer['metodo']}", f"- **{L['conclusion']}:** {mer['conclusao']}", "",
+                  f"#### {L['duck']}", r["patinho_de_borracha"], "",
+                  f"#### {L['for_ds']}", r["relevancia_ciencia_de_dados"], "",
+                  f"#### {L['pass3']}"]
+        lines += [f"{n}. **{x['local']}**: {x['o_que_procurar']}" for n, x in enumerate(r["visao_de_rua"], 1)]
+    else:
+        lines += [f"**{r['tldr']}**"]
+    fonte = L["read_full"] if a["source"] == "fulltext" else L["read_abs"]
+    lines += ["", f"<sub>{fonte} · {L['evidence']}: {a['evidence_found']}/{a['evidence_total']}</sub>"]
+    if a["warnings"]:
+        lines += ["", f"> {L['check']} " + "; ".join(a["warnings"])]
+    if pagina:
+        lines += ["", f"**[Análise completa no site, com evidências →]({pagina})**",
+                  "<sub>A página fica no ar em alguns minutos, depois do deploy do site.</sub>"]
     return "\n".join(lines)
 
 
