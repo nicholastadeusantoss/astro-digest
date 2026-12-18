@@ -1,0 +1,16 @@
+name: Analisar paper
+description: "Arraste um PDF ou cole um link do arXiv; a análise em três passagens chega como resposta aqui, no site e por e-mail."
+title: "[paper] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Coloque no título o nome do paper (opcional; ajuda com PDFs sem metadados), depois de `[paper]`.
+        Só issues abertas pelo dono do repositório disparam a análise.
+  - type: textarea
+    id: paper
+    attributes:
+      label: Paper
+      description: "Arraste o PDF para esta caixa, ou cole o ID/link do arXiv (ex.: 2412.01234 ou https://arxiv.org/abs/2412.01234)."
+    validations:
+      required: true

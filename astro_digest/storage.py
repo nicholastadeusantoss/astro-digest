@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS translations (
     created_at     TEXT NOT NULL,
     PRIMARY KEY (arxiv_id, lang)
 );
+
+-- Papers avulsos (pedidos à mão: PDF ou arXiv). Ficam fora da seleção diária.
+CREATE TABLE IF NOT EXISTS on_demand (
+    arxiv_id     TEXT PRIMARY KEY REFERENCES papers(arxiv_id),   -- "pdf-<hash>" para PDFs fora do arXiv
+    requested_at TEXT NOT NULL,
+    request_ref  TEXT NOT NULL DEFAULT ''                         -- ex.: link da issue que pediu
+);
 """
 
 
@@ -260,7 +267,8 @@ class PaperStore:
         since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
         rows = self.conn.execute(
             """SELECT p.* FROM papers p LEFT JOIN selections s ON s.arxiv_id = p.arxiv_id
-               WHERE p.first_seen_at >= ? AND s.arxiv_id IS NULL""", (since,)
+               WHERE p.first_seen_at >= ? AND s.arxiv_id IS NULL
+                 AND p.arxiv_id NOT IN (SELECT arxiv_id FROM on_demand)""", (since,)
         ).fetchall()
         return [self._paper_row(r) for r in rows]
 
@@ -287,6 +295,28 @@ class PaperStore:
         for r in rows:
             d = self._paper_row(r)
             d["summary"] = self.get_summary(d["arxiv_id"])
+            d["analysis"] = self.get_analysis(d["arxiv_id"])
+            d["translation_en"] = self.get_translation(d["arxiv_id"], "en")
+            out.append(d)
+        return out
+
+    def save_on_demand(self, arxiv_id: str, request_ref: str = "") -> None:
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO on_demand (arxiv_id, requested_at, request_ref) VALUES (?,?,?)
+                   ON CONFLICT(arxiv_id) DO UPDATE SET requested_at = excluded.requested_at,
+                   request_ref = CASE WHEN excluded.request_ref != '' THEN excluded.request_ref ELSE request_ref END""",
+                (arxiv_id, _now(), request_ref))
+
+    def on_demand(self, arxiv_id: str | None = None) -> list[dict]:
+        """Papers avulsos (mais recentes primeiro), no mesmo formato de `selection`."""
+        sql = ("SELECT p.*, o.requested_at, o.request_ref FROM on_demand o JOIN papers p ON p.arxiv_id = o.arxiv_id"
+               + (" WHERE o.arxiv_id = ?" if arxiv_id else "") + " ORDER BY o.requested_at DESC")
+        out = []
+        for r in self.conn.execute(sql, (arxiv_id,) if arxiv_id else ()).fetchall():
+            d = self._paper_row(r)
+            d["on_demand"] = True
+            d["summary"] = None
             d["analysis"] = self.get_analysis(d["arxiv_id"])
             d["translation_en"] = self.get_translation(d["arxiv_id"], "en")
             out.append(d)

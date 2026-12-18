@@ -232,6 +232,21 @@ python -m astro_digest digest --out digest.html          # só gera o HTML
 python -m astro_digest digest --send                     # envia (usa SMTP_* do ambiente)
 ```
 
+## Paper avulso (PDF ou arXiv)
+
+Para analisar um paper fora da seleção do dia, no mesmo formato de três passagens, sem instalar nada:
+
+1. Abra uma issue com o modelo **Analisar paper** (Issues → New issue). Arraste o PDF para a caixa ou cole o ID/link do arXiv. O nome do paper no título (depois de `[paper]`) é opcional e ajuda com PDFs sem metadados.
+2. O workflow **Analisar paper avulso** baixa o PDF (ou o texto completo do arXiv), faz a análise, responde na issue com veredito, mergulho, explicação sem jargão e roteiro de leitura, fecha a issue, publica a página `avulsos/<id>.html` no site (listada no Arquivo) e manda por e-mail.
+
+Também dá para usar Actions → Analisar paper avulso → Run workflow, com um link do arXiv ou a URL de um PDF. Só issues abertas pelo dono do repositório disparam a análise (o repositório é público e cada análise usa o LLM). Papers avulsos ficam na tabela `on_demand` e não entram na seleção diária.
+
+```bash
+python -m astro_digest paper 2412.01234                    # arXiv
+python -m astro_digest paper --pdf paper.pdf --title "..."  # PDF local
+python -m astro_digest digest --paper pdf-1a2b3c4d5e --out avulso.html
+```
+
 ## Configuração (`.env`)
 
 | Variável | Padrão | Descrição |
@@ -257,6 +272,8 @@ python -m astro_digest digest --send                     # envia (usa SMTP_* do 
 `selections`: `arxiv_id` (PK), `selected_on`, `rank`, `score_ds`, `score_geral`, `reason`, `method`.
 
 `analyses`: `arxiv_id` (PK), `source` (fulltext/abstract), `analysis_json`, `evidence_found`/`evidence_total`, `warnings`, tokens e custo.
+
+`on_demand`: papers avulsos (`arxiv_id` PK, `requested_at`, `request_ref` = link da issue).
 
 `translations`: (`arxiv_id`, `lang`) (PK), `source_key` (hash da análise traduzida), `analysis_json`, `reason`, `warnings`, tokens e custo.
 
