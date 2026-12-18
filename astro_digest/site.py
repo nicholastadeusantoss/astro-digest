@@ -86,6 +86,15 @@ background:var(--bg);border-radius:0 8px 8px 0}
 .meta span{background:var(--chip);color:var(--chip-fg);font-size:12px;border-radius:999px;padding:3px 10px}
 .meta .good{background:var(--good-soft);color:var(--good)}.meta .warn{background:var(--warn-soft);color:var(--warn)}
 .small{font-size:13px;color:var(--muted)}
+.verdict-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+.verdict{font-weight:700;font-size:13px;border-radius:999px;padding:4px 12px}
+.verdict-ler_a_fundo{background:var(--good-soft);color:var(--good)}
+.verdict-mergulho{background:var(--accent-soft);color:var(--accent)}
+.verdict-panorama{background:var(--chip);color:var(--chip-fg)}
+.sec .tldr{margin:0 0 8px}.verdict-why{margin:0 0 6px!important;font-size:15px}
+.duck{background:var(--warn-soft);border-radius:8px;padding:10px 14px!important}
+.route li::marker{color:var(--accent);font-weight:700}
+.details-label{margin:22px 0 8px}
 .alert{background:var(--warn-soft);color:var(--warn);font-size:13px;padding:8px 12px;border-radius:8px}
 .links{display:flex;gap:8px;margin-top:16px}
 .links a{border:1px solid var(--line);border-radius:8px;padding:5px 12px;font-size:13px;font-weight:600}
@@ -222,6 +231,9 @@ software...) e uma reordenação feita pelo Claude, que dá notas de ciência de
 <li><b>Análise</b>: o Claude lê o texto completo (HTML do arXiv, com o PDF como alternativa) e devolve um JSON
 validado com problema, método, resultados, limitações e reprodutibilidade. Cada resultado cita um trecho
 literal do paper, e o pipeline confere se o trecho, os números e os links existem mesmo no texto.</li>
+<li><b>Leitura em três passagens</b> (método de David Stuckler): cada análise começa com uma visão panorâmica
+(vale ler a fundo?), um mergulho de 3 a 5 minutos (debate, pergunta, método, conclusão), uma explicação sem
+jargão e um roteiro de "visão de rua" com as seções que valem a leitura atenta.</li>
 <li><b>Versão em inglês</b>: uma segunda chamada traduz a análise já conferida. Os trechos citados, links e
 termos técnicos não passam pela tradução, e números novos na versão em inglês viram aviso.</li>
 <li><b>Entrega</b>: e-mail às 7h e este site, publicados pelo GitHub Actions.</li>
@@ -239,6 +251,9 @@ a re-ranking by Claude, which scores data-science relevance and general relevanc
 <li><b>Analysis</b>: Claude reads the full text (arXiv HTML, with the PDF as a fallback) and returns validated
 JSON with the problem, method, results, limitations and reproducibility. Every result quotes a verbatim passage
 from the paper, and the pipeline checks that the passage, the numbers and the links really appear in the text.</li>
+<li><b>Three-pass reading</b> (David Stuckler's method): each analysis opens with a bird's-eye view (is it
+worth a close read?), a 3-to-5-minute swoop (debate, question, method, conclusion), a jargon-free explanation
+and a "street view" route through the sections worth reading carefully.</li>
 <li><b>English version</b>: the analysis is written in Portuguese (the project's main audience) and a second call
 translates the already-checked analysis. Quoted passages, links and technical terms never go through the
 translation, and any number that shows up only in the English version is flagged on the page.</li>

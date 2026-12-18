@@ -171,10 +171,15 @@ Os 3 papers escolhidos não recebem só um resumo: o comando `analyze` baixa o *
 3. **Evidência rastreada**: cada resultado e cada crítica vem com o local (Seção, Tabela, Figura) e um **trecho literal** do paper.
 4. **Crítica fundamentada**: limitações declaradas pelos autores ficam separadas das observações do modelo, e toda observação precisa de evidência.
 5. **Síntese**: TL;DR, reprodutibilidade (código, dados, links) e "o que um cientista de dados aprende aqui".
+6. **Guia de leitura em três passagens** (método de David Stuckler), pensado para quem quer ciência de dados em astrofísica e está começando a ler papers:
+   - **Visão panorâmica**: veredito "vale ler a fundo", "vale um mergulho de 5 min" ou "basta o panorama", com o motivo, a dificuldade (acessível, intermediária, avançada) e uma dica para quando travar;
+   - **Mergulho**: debate da área, pergunta de pesquisa, método e conclusão, uma ou duas frases cada;
+   - **Visão de rua**: roteiro de 2 a 4 paradas (Seção, Tabela, Figura) com o que ler ou reconstruir em cada uma;
+   - **Patinho de borracha**: o paper explicado sem jargão, como para um amigo.
 
-**Checagem automática** (`astro_digest/analise/validacao.py`): cada trecho citado é procurado no texto-fonte (tolerando espaços, aspas, LaTeX e reticências), números da análise precisam existir no texto e links de código/dados precisam aparecer no paper. O resultado ("evidências conferidas: 4/5") e os avisos vão para o e-mail e para o site.
+**Checagem automática** (`astro_digest/analise/validacao.py`): cada trecho citado é procurado no texto-fonte (tolerando espaços, aspas, LaTeX e reticências), números da análise (inclusive no mergulho e no patinho de borracha) precisam existir no texto, links de código/dados precisam aparecer no paper e as seções, tabelas e figuras do roteiro precisam existir no texto completo. O resultado ("evidências conferidas: 4/5") e os avisos vão para o e-mail e para o site.
 
-O e-mail mostra TL;DR, problema e resultados-chave, com link para a análise completa no site. Custo com Haiku: ~US$ 0,003 por paper (~15 mil tokens de entrada).
+O cartão de cada paper segue a ordem das passagens: panorâmica, mergulho, sem jargão, ciência de dados e o roteiro da visão de rua; os detalhes (resultados com evidência, problema, método, limitações, críticas, reprodutibilidade, termos) vêm depois, recolhidos no site. Análises antigas (prompt `inv-v2`) continuam no formato anterior. Custo com Haiku: ~US$ 0,004 por paper (~15 mil tokens de entrada).
 
 ```bash
 python -m astro_digest analyze                  # selecionados de hoje

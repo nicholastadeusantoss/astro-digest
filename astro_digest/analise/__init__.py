@@ -17,6 +17,12 @@ def exemplo_offline_json() -> str:
         "reprodutibilidade": {"codigo": "não mencionado", "dados": "não mencionado", "links": []},
         "relevancia_ciencia_de_dados": "não mencionado", "termos_tecnicos": [], "tipo_de_estudo": "outro",
         "incerteza": {"nivel": "alta", "motivos": "Resposta fixa do modo offline."},
+        "panoramica": {"veredito": "panorama", "motivo": "Exemplo offline.", "dificuldade": "acessivel",
+                       "dica_de_leitura": "não mencionado"},
+        "mergulho": {"debate": "não mencionado", "pergunta": "não mencionado", "metodo": "não mencionado",
+                     "conclusao": "não mencionado"},
+        "visao_de_rua": [{"local": "Abstract", "o_que_procurar": "Exemplo offline."}],
+        "patinho_de_borracha": "Exemplo offline, sem LLM.",
     }, ensure_ascii=False)
 
 
