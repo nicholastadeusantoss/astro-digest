@@ -1,6 +1,7 @@
 name: Analisar paper avulso
 
-# Duas portas de entrada:
+# Três portas de entrada:
+# - página Enviar do site (sobe o PDF para o branch "entrada" e dispara com o input `arquivo`);
 # - issue com título "[paper] ..." (modelo "Analisar paper"), com o PDF arrastado no corpo ou um link do arXiv;
 # - Run workflow, com um ID/link do arXiv ou a URL de um PDF.
 # A análise em três passagens volta como comentário na issue, vira página no site (avulsos/<id>.html)
@@ -12,7 +13,10 @@ on:
     inputs:
       fonte:
         description: "ID ou link do arXiv, ou URL de um PDF"
-        required: true
+        required: false
+      arquivo:
+        description: "PDF enviado pela página Enviar do site (caminho no branch entrada)"
+        required: false
       titulo:
         description: "Título (opcional, para PDFs sem metadados)"
         required: false
@@ -92,6 +96,7 @@ jobs:
           ISSUE_URL: ${{ github.event.issue.html_url }}
           INPUT_FONTE: ${{ inputs.fonte }}
           INPUT_TITULO: ${{ inputs.titulo }}
+          INPUT_ARQUIVO: ${{ inputs.arquivo }}
         run: |
           if [ -n "$ISSUE_URL" ]; then
             printf '%s' "$ISSUE_BODY" > pedido.md
@@ -102,7 +107,14 @@ jobs:
             titulo="$INPUT_TITULO"
             ref=""
           fi
-          args=(paper --from-file pedido.md --ref "$ref" --out-json resultado.json)
+          if [ -n "$INPUT_ARQUIVO" ]; then
+            # PDF enviado pela página do site: está no branch "entrada"
+            git fetch -q --depth 1 origin entrada
+            git show "origin/entrada:$INPUT_ARQUIVO" > upload.pdf
+            args=(paper --pdf upload.pdf --out-json resultado.json)
+          else
+            args=(paper --from-file pedido.md --ref "$ref" --out-json resultado.json)
+          fi
           [ -n "$titulo" ] && args+=(--title "$titulo")
           if python -m astro_digest "${args[@]}"; then echo "ok=true" >> "$GITHUB_OUTPUT"
           else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
@@ -112,6 +124,17 @@ jobs:
             echo "## Paper avulso"
             jq -r '.comentario // ("Falhou: " + .erro)' resultado.json
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # O repositório é público: o PDF enviado pelo site sai do branch assim que a análise termina.
+      - name: Apagar o PDF enviado
+        if: always() && inputs.arquivo != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARQ: ${{ inputs.arquivo }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/contents/$ARQ?ref=entrada" --jq .sha) || exit 0
+          gh api -X DELETE "repos/${{ github.repository }}/contents/$ARQ" -f message="Remove $ARQ (já analisado)" \
+            -f sha="$sha" -f branch=entrada > /dev/null
 
       - name: Salvar banco no branch de dados
         if: steps.paper.outputs.ok == 'true'

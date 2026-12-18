@@ -113,3 +113,15 @@ def test_cli_paper_sem_fonte_falha_com_json(tmp_path):
     assert main(["--db", str(tmp_path / "t.db"), "paper", "--from-file", str(corpo), "--offline",
                  "--out-json", str(out)]) == 1
     assert json.loads(out.read_text())["ok"] is False
+
+
+def test_site_tem_pagina_enviar_nos_dois_idiomas(tmp_path):
+    db = str(tmp_path / "t.db")
+    PaperStore(db).close()
+    site = tmp_path / "site"
+    assert main(["--db", db, "site", "--out", str(site)]) == 0
+    pt = (site / "enviar.html").read_text()
+    assert "Arraste o PDF aqui" in pt and "analisar-paper.yml" in pt and '"branch": "entrada"' in pt
+    assert "github_pat_" in pt and "ghp_" not in pt  # nenhum token no HTML, só o placeholder
+    assert "Drop the PDF here" in (site / "en" / "enviar.html").read_text()
+    assert "enviar.html" in (site / "index.html").read_text()  # link no menu

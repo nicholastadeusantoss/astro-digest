@@ -15,7 +15,8 @@ from datetime import date as Date
 from html import escape
 from pathlib import Path
 
-from astro_digest.digest import clean_latex, localize, render_card
+from astro_digest.digest import SITE_URL, clean_latex, localize, render_card
+from astro_digest.enviar import TEXTOS, pagina as pagina_enviar
 from astro_digest.storage import PaperStore
 
 REPO_URL = "https://github.com/nicholastadeusantoss/astro-digest"
@@ -186,7 +187,8 @@ def _page(lang: str, path: str, title: str, hero: str, body: str) -> str:
 <div class="hero"><div class="wrap">
 <div class="topbar"><a class="brand" href="{root}index.html">🔭 astro-digest</a>
 <div class="right"><nav><a href="{root}index.html">{t['today']}</a><a href="{root}arquivo.html">{t['archive']}</a>
-<a href="{root}sobre.html">{t['about']}</a><a href="{REPO_URL}">GitHub</a></nav>
+<a href="{root}enviar.html">{TEXTOS[lang]['nav']}</a><a href="{root}sobre.html">{t['about']}</a>
+<a href="{REPO_URL}">GitHub</a></nav>
 <div class="lang" role="group" aria-label="{t['switch']}">{switch}</div></div></div>
 <div class="hero-body">{hero}</div>
 </div></div>
@@ -320,6 +322,11 @@ def build_site(store: PaperStore, outdir: str | Path, recent: int = 10) -> int:
             (f"<ul class='days'>{archive}</ul>" if archive else f"<div class='prose'>{t['empty']}</div>")
             + (f"<h2 class='section' id='avulsos'>{t['on_demand_heading']}</h2><ul class='days'>{avulsos_html}</ul>"
                if avulsos_html else "")))
+
+        te = TEXTOS[lang]
+        _write(out, lang, "enviar.html", _page(
+            lang, "enviar.html", te["title"], f"<h1>{te['h1']}</h1><p>{te['hero']}</p>",
+            pagina_enviar(lang, REPO_URL.removeprefix("https://github.com/"), SITE_URL)))
 
         _write(out, lang, "sobre.html", _page(
             lang, "sobre.html", t["about_title"], f"<h1>{t['about']}</h1><p>{t['about_hero']}</p>",

@@ -239,6 +239,8 @@ Para analisar um paper fora da seleção do dia, no mesmo formato de três passa
 1. Abra uma issue com o modelo **Analisar paper** (Issues → New issue). Arraste o PDF para a caixa ou cole o ID/link do arXiv. O nome do paper no título (depois de `[paper]`) é opcional e ajuda com PDFs sem metadados.
 2. O workflow **Analisar paper avulso** baixa o PDF (ou o texto completo do arXiv), faz a análise, responde na issue com veredito, mergulho, explicação sem jargão e roteiro de leitura, fecha a issue, publica a página `avulsos/<id>.html` no site (listada no Arquivo) e manda por e-mail.
 
+**Pelo site**: a página **Enviar** (`enviar.html`) tem uma área para arrastar o PDF ou colar o link do arXiv. Ela usa um token do GitHub seu (fine-grained, só este repositório, Contents e Actions em *Read and write*), colado uma vez e salvo só no navegador: sobe o PDF para o branch `entrada`, dispara o workflow e avisa quando a página da análise estiver no ar. O workflow apaga o PDF do branch ao terminar (ele continua no histórico do git, então use com papers abertos). Sem token, a página não faz nada.
+
 Também dá para usar Actions → Analisar paper avulso → Run workflow, com um link do arXiv ou a URL de um PDF. Só issues abertas pelo dono do repositório disparam a análise (o repositório é público e cada análise usa o LLM). Papers avulsos ficam na tabela `on_demand` e não entram na seleção diária.
 
 ```bash
